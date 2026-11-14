@@ -29,7 +29,7 @@ namespace DiaryPlugin
     /// - 日记可 Embedding 向量检索、可在桌面 UI 查看。
     /// - 生成走 ChatCore.Summarize，不打扰宠物对话（不弹气泡/不播 TTS）。
     /// </summary>
-    public partial class DiaryPlugin : IActionPlugin, IDynamicInfoPlugin, IPluginWithData, IPluginTab
+    public partial class DiaryPlugin : IActionPlugin, IDynamicInfoPlugin, IPluginWithData, IPluginTab, IChannelModeProvider
     {
         public string Name => "Diary";
         public string Author => "ycxom";
@@ -208,7 +208,8 @@ namespace DiaryPlugin
             var dateStr = day.ToString("yyyy-MM-dd");
             var sys = BuildDiarySystemPrompt(aiName, dateStr);
 
-            var content = await _vpetLLM.ChatCore.Summarize(sys, excerpt);
+            // "Diary" 用途：路由到勾了「日记」用途的渠道（没有则回退），让日记走便宜模型
+            var content = await _vpetLLM.ChatCore.Summarize(sys, excerpt, "Diary");
             if (string.IsNullOrWhiteSpace(content)) return;
             content = content.Trim();
 
@@ -392,6 +393,24 @@ namespace DiaryPlugin
 
         /// <summary>宿主在 UI 线程调用，返回日记面板挂进「插件面板」子 Tab。</summary>
         public FrameworkElement CreatePanel() => new winDiaryViewer(this);
+
+        // ---------------- IChannelModeProvider（向宿主注册「日记」渠道用途）----------------
+
+        /// <summary>
+        /// 宿主据此在渠道编辑器列出「日记」用途；本插件停用或被卸载时，宿主不再显示它。
+        /// ModeId 必须与传给 ChatCore.Summarize 第三参的 purpose 一致（见生成日记处的 "Diary"）。
+        /// </summary>
+        public IReadOnlyList<ChannelModeDefinition> GetCustomModes()
+        {
+            var (name, desc) = _vpetLLM?.Settings.Language switch
+            {
+                "ja" => ("日記", "日記の生成リクエスト専用のチャネル"),
+                "zh-hant" => ("日記", "撰寫日記的生成請求專用"),
+                "en" => ("Diary", "For diary generation requests"),
+                _ => ("日记", "写日记的生成请求专用")
+            };
+            return new[] { new ChannelModeDefinition { ModeId = "Diary", DisplayName = name, Description = desc } };
+        }
 
         // ---------------- 供 UI 调用 ----------------
 

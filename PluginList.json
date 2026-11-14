@@ -33,7 +33,7 @@
       "en": "Lets the AI review each day's interactions and automatically write a first-person diary. Supports vector search and a desktop viewer."
     },
     "File": "https://github.com/ycxom/VPetLLM_Plugin/raw/refs/heads/main/DiaryPlugin/plugin/DiaryPlugin.dll",
-    "SHA256": "c2adaedb24161658b9d34f609410ea78181b81fa19fb0d20accfc2318301b84a"
+    "SHA256": "597417e2bb3e8f4c4e9086f61b9e934faede7ab48c2052b4c658cebdb60ca69d"
   },
   "ReminderPlugin": {
     "Name": "reminder",
