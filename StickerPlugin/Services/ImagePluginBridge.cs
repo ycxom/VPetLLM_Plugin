@@ -82,7 +82,9 @@ namespace StickerPlugin.Services
             if (_imagePlugin is not null && _showStickerByEmotion is not null)
                 return true;
 
-            var plugin = _mainWindow.Plugins?.FirstOrDefault(p => p.PluginName == ImagePluginName);
+            // Some Windows host builds expose Plugins on MainWindow but throw through the interface getter.
+            var plugins = _mainWindow.GetType().GetProperty("Plugins")?.GetValue(_mainWindow) as IEnumerable<MainPlugin>;
+            var plugin = plugins?.FirstOrDefault(p => p.PluginName == ImagePluginName);
             if (plugin is null)
             {
                 _imagePlugin = null;

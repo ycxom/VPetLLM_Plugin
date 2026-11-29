@@ -154,7 +154,7 @@
       "en": "Search and send stickers."
     },
     "File": "https://github.com/ycxom/VPetLLM_Plugin/raw/refs/heads/main/StickerPlugin/plugin/StickerPlugin.dll",
-    "SHA256": "6ddace7bfefec222eb588ae2f4c6f09545347b2ff13826ec1a1784b0fa4bc093"
+    "SHA256": "e205595f8458d9a57c7bad7701513ccb45aee26af8c544048009d4b39b198665"
   },
   "TerminalPlugin": {
     "Name": "Terminal",

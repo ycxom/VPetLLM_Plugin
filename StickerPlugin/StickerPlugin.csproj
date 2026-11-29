@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <OutputType>Library</OutputType>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -11,12 +11,14 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="VPet-Simulator.Windows.Interface" Version="1.1.0.50" />
+    <PackageReference Include="VPet-Simulator.Windows.Interface" Version="1.1.0.67-a" ExcludeAssets="runtime" />
+    <PackageReference Include="VPet-Simulator.Unified" Version="[1.0.1]" ExcludeAssets="runtime" />
   </ItemGroup>
 
   <ItemGroup>
     <Reference Include="VPetLLM">
       <HintPath>..\..\VPetLLM\3000_VPetLLM\plugin\VPetLLM.dll</HintPath>
+      <HintPath Condition="Exists('..\..\VPetLLM\3000_VPetLLM\plugin\wpf\VPetLLM.dll')">..\..\VPetLLM\3000_VPetLLM\plugin\wpf\VPetLLM.dll</HintPath>
       <Private>false</Private>
     </Reference>
   </ItemGroup>
