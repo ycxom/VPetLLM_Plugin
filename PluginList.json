@@ -9,7 +9,7 @@
       "en": "Give red envelopes to lolisi on holidays!"
     },
     "File": "https://github.com/ycxom/VPetLLM_Plugin/raw/refs/heads/main/MoneyManagerPlugin/plugin/MoneyManagerPlugin.dll",
-    "SHA256": "0a9531fb1830e533de522f210cf3c6dcf143f98d3d6a46c62c7af2af71de899f"
+    "SHA256": "5070f6c708c699738855686deb372e98387f920cdb0f3d5de5fd42009502d896"
   },
   "WaitPlugin": {
     "Name": "wait",

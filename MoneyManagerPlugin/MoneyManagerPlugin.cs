@@ -1,7 +1,8 @@
 using System;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
-using VPetLLM;
+using System.Windows;
 using VPetLLM.Core.Abstractions.Interfaces.Plugin;
 
 public partial class MoneyManagerPlugin : IActionPlugin
@@ -56,72 +57,62 @@ public partial class MoneyManagerPlugin : IActionPlugin
                 return Task.FromResult("创建金钱操作失败：缺少 'action' 或 'amount' 参数。");
             }
 
-            var action = actionMatch.Groups[1].Value.ToLower();
-            var amount = double.Parse(amountMatch.Groups[1].Value);
-
-            var money = _vpetLLM.MW.Core.Save.Money;
-            string resultMessage;
-
-            switch (action)
+            var action = actionMatch.Groups[1].Value.ToLowerInvariant();
+            if (!double.TryParse(amountMatch.Groups[1].Value, NumberStyles.AllowDecimalPoint,
+                    CultureInfo.InvariantCulture, out var amount) || !double.IsFinite(amount))
             {
-                case "add":
-                    var today = DateTime.Today;
-                    var isHoliday = IsHoliday(today);
-                    var isThursday = today.DayOfWeek == DayOfWeek.Thursday;
-
-                    if (isHoliday)
-                    {
-                        if (amount > 500)
-                        {
-                            return Task.FromResult("节假日红包也不能太大哦，最大500元！");
-                        }
-                        _vpetLLM.MW.Core.Save.Money += amount;
-                        resultMessage = $"今天是节假日，额外奖励！成功增加 {amount:f2} 金钱，当前总额: {_vpetLLM.MW.Core.Save.Money:f2}。";
-                    }
-                    else if (isThursday)
-                    {
-                        if (amount > 50)
-                        {
-                            return Task.FromResult("今天是疯狂星期四，但也不能超过50元！");
-                        }
-                        _vpetLLM.MW.Core.Save.Money += amount;
-                        resultMessage = $"疯狂星期四V我50！成功增加 {amount:f2} 金钱，当前总额: {_vpetLLM.MW.Core.Save.Money:f2}。";
-                    }
-                    else
-                    {
-                        if (amount > 10)
-                        {
-                            return Task.FromResult("平时没事不要找萝莉斯要太多钱，会被讨厌的！不能超过10元！");
-                        }
-                        _vpetLLM.MW.Core.Save.Money += amount;
-                        resultMessage = $"成功增加 {amount:f2} 金钱，当前总额: {_vpetLLM.MW.Core.Save.Money:f2}。";
-                    }
-                    break;
-                case "sub":
-                case "subtract":
-                    if (amount > _vpetLLM.MW.Core.Save.Money)
-                    {
-                        return Task.FromResult("金钱不足，无法扣除！");
-                    }
-                    _vpetLLM.MW.Core.Save.Money -= amount;
-                    resultMessage = $"成功减少 {amount:f2} 金钱，当前总额: {_vpetLLM.MW.Core.Save.Money:f2}。";
-                    break;
-                case "set":
-                    _vpetLLM.MW.Core.Save.Money = amount;
-                    resultMessage = $"成功设置金钱为 {amount:f2}。";
-                    break;
-                default:
-                    return Task.FromResult($"未知的操作: {action}。只支持 'add', 'sub', 'set'。");
+                return Task.FromResult("创建金钱操作失败：金额无效。");
             }
 
-            // 调用工具栏的公共刷新方法来更新UI
-            _vpetLLM.MW.Main.ToolBar.M_TimeUIHandle(_vpetLLM.MW.Main);
-
-            return Task.FromResult(resultMessage);
+#if VPET_UNIFIED_WPF
+            return Task.FromResult(_vpetLLM.Host.RunOnUI(() => ChangeMoney(action, amount)));
+#else
+            return Task.FromResult(Application.Current.Dispatcher.Invoke(() => ChangeMoney(action, amount)));
+#endif
         }
         catch (Exception e)
         {
-            return Task.FromResult($"操作金钱失败，请检查参数: {e.Message}");
+            VPetLLM.Utils.System.Logger.Log($"MoneyManagerPlugin: {e}");
+            return Task.FromResult($"操作金钱失败: {e.Message}");
+        }
+    }
+
+    private string ChangeMoney(string action, double amount)
+    {
+#if VPET_UNIFIED_WPF
+        var save = _vpetLLM!.Host.Save;
+#else
+        var save = _vpetLLM!.MW.Core.Save;
+#endif
+        switch (action)
+        {
+            case "add":
+                var today = DateTime.Today;
+                if (IsHoliday(today))
+                {
+                    if (amount > 500) return "节假日红包也不能太大哦，最大500元！";
+                    save.Money += amount;
+                    return $"今天是节假日，额外奖励！成功增加 {amount:f2} 金钱，当前总额: {save.Money:f2}。";
+                }
+                if (today.DayOfWeek == DayOfWeek.Thursday)
+                {
+                    if (amount > 50) return "今天是疯狂星期四，但也不能超过50元！";
+                    save.Money += amount;
+                    return $"疯狂星期四V我50！成功增加 {amount:f2} 金钱，当前总额: {save.Money:f2}。";
+                }
+                if (amount > 10) return "平时没事不要找萝莉斯要太多钱，会被讨厌的！不能超过10元！";
+                save.Money += amount;
+                return $"成功增加 {amount:f2} 金钱，当前总额: {save.Money:f2}。";
+            case "sub":
+            case "subtract":
+                if (amount > save.Money) return "金钱不足，无法扣除！";
+                save.Money -= amount;
+                return $"成功减少 {amount:f2} 金钱，当前总额: {save.Money:f2}。";
+            case "set":
+                save.Money = amount;
+                return $"成功设置金钱为 {amount:f2}。";
+            default:
+                return $"未知的操作: {action}。只支持 'add', 'sub', 'set'。";
         }
     }
 
