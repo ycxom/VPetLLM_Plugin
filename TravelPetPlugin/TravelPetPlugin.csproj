@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <VPetLLMAssemblyPath Condition="'$(VPetLLMAssemblyPath)' == ''">../../VPetLLM/3000_VPetLLM/plugin/wpf/VPetLLM.dll</VPetLLMAssemblyPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="VPetLLM" HintPath="$(VPetLLMAssemblyPath)" Private="false" />
+    <PackageReference Include="VPet-Simulator.Unified" Version="[1.0.1]" ExcludeAssets="runtime" />
+    <!-- 运行时使用宿主已加载的 0Harmony.dll（VPetLLM 自带 2.4.2）；这里只借类型编译。 -->
+    <PackageReference Include="Lib.Harmony" Version="2.4.2" ExcludeAssets="runtime" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 设置面板用到 Newtonsoft.Json（与 VPetLLM 自带版本一致），仅编译用，运行时由宿主提供。 -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <Target Name="CopyPlugin" AfterTargets="Build">
+    <ItemGroup>
+      <PluginFiles Include="$(OutDir)$(TargetName).dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(PluginFiles)" DestinationFolder="plugin" />
+  </Target>
+
+  <Target Name="UpdateSHA" AfterTargets="CopyPlugin">
+    <PropertyGroup>
+      <HelperProject>$(MSBuildProjectDirectory)\..\UpdateSHA_Helper\UpdateSHA_Helper.csproj</HelperProject>
+      <HelperExe>$(MSBuildProjectDirectory)\..\UpdateSHA_Helper\bin\$(Configuration)\net8.0\UpdateSHA_Helper.exe</HelperExe>
+      <PluginListPath>$(MSBuildProjectDirectory)\..\PluginList.json</PluginListPath>
+      <TargetDllPath>$(ProjectDir)plugin\$(TargetName).dll</TargetDllPath>
+      <BuildHelperCommand>dotnet build "$(HelperProject)" -c $(Configuration)</BuildHelperCommand>
+      <ExecHelperCommand>"$(HelperExe)" "$(ProjectName)" "$(TargetDllPath)" "$(PluginListPath)"</ExecHelperCommand>
+    </PropertyGroup>
+    <Message Text="Building SHA Helper..." Importance="high" />
+    <Exec Command="$(BuildHelperCommand)" />
+    <Message Text="Executing SHA Helper: $(ExecHelperCommand)" Importance="high" />
+    <Exec Command="$(ExecHelperCommand)" />
+  </Target>
+</Project>

@@ -192,5 +192,17 @@
     },
     "File": "https://github.com/ycxom/VPetLLM_Plugin/raw/refs/heads/main/OneBotPlugin/plugin/OneBotPlugin.dll",
     "SHA256": "6edf0d99a5cf74cc9c22b85ddd12034214b163a747a38184af5d3acdb1c62693"
+  },
+  "TravelPetPlugin": {
+    "Name": "travel_pet",
+    "Author": "ycxom",
+    "Description": {
+      "ja": "TravelPet DLC の旅行を AI が操作できるようにします（地図・商店・購入・出発・イベント選択・設定スイッチ）。",
+      "zh-hans": "让 AI 操作官方旅行桌宠 DLC：地图、商店、购买、出发、事件与剧情选择，并提供功能开关让用户自行关闭。",
+      "zh-hant": "讓 AI 操作官方旅行桌寵 DLC：地圖、商店、購買、出發、事件與劇情選擇，並提供功能開關讓使用者自行關閉。",
+      "en": "Lets the AI drive the official TravelPet DLC: map, shop, purchases, departures and event/story choices, with per-feature switches the user can turn off."
+    },
+    "File": "https://github.com/ycxom/VPetLLM_Plugin/raw/refs/heads/main/TravelPetPlugin/plugin/TravelPetPlugin.dll",
+    "SHA256": "c0824bc21fe9bc551ceadbbe6c1c6d637a74a7e496e1827eeb3344b5ec2c1128"
   }
 }
