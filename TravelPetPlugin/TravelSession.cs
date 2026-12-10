@@ -2,6 +2,7 @@ using System.Collections;
 using System.Reflection;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using VPetLLM.Core.Abstractions.Models;
 
 namespace TravelPetIntegration;
 
@@ -22,15 +23,23 @@ internal sealed partial class TravelSession
         "start" or "return" or "pause" or "resume" when !Settings.AllowDrive => "用户已在设置里关闭了 AI 控制行程，请让用户自己操作。",
         "feed" or "use_item" or "voucher" when !Settings.AllowUseItem => "用户已在设置里关闭了 AI 使用道具，请让用户自己操作。",
         "open_map" or "open_shop" or "open_bag" or "open_story" when !Settings.AllowOpenWindow => "用户已在设置里关闭了 AI 打开窗口，请让用户自己打开。",
+        "loan_apply_starter" or "loan_apply" or "loan_repay" or "deposit_demand" or "withdraw_demand" or "claim_interest" or "open_fixed" or "redeem_fixed" when !Settings.AllowBank => "用户已在设置里关闭了 AI 办理银行存贷，请让用户自己在银行窗口操作。",
+        "buy_stock" or "sell_stock" or "place_limit_order" or "batch_trade" or "auto_watch" or "stock_sync" or "cancel_order" when !Settings.AllowStock => "用户已在设置里关闭了 AI 操作股市，请让用户自己在银行窗口交易。",
+        "sell_item" when !Settings.AllowSell => "用户已在设置里关闭了 AI 卖回道具，请让用户自己处理背包。",
         _ => null
     };
 
-    /// <summary>Execute 内部的兜底门控：无论从哪条路径进入，被关闭的动作都不会落到 DLC 上。</summary>
-    private string? Gate(string action) => Blocked(action);
+    internal static bool IsReadOnlyAction(string action) => action is
+        "status" or "map" or "plan" or "shop" or "food_shop" or "settlement" or "endings" or
+        "bank_status" or "loan_preview" or "saving_preview" or "market_watch" or "stock_detail";
 
+    public async Task<string> Execute(object window, Dictionary<string, string> args) =>
+        (await ExecuteResult(window, args, CancellationToken.None, structured: false)).Message;
 
-    public string Execute(object window, Dictionary<string, string> args)
+    internal async Task<ToolExecutionResult> ExecuteResult(object window, Dictionary<string, string> args,
+        CancellationToken cancellationToken, bool structured)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var action = args.GetValueOrDefault("action");
         string[] allowed = action switch
         {
@@ -48,25 +57,62 @@ internal sealed partial class TravelSession
             "map" => ["action", "planet", "region", "destination", "page"],
             "shop" => ["action", "item", "page"],
             "buy" => ["action", "item", "count", "budget"],
+            "sell_item" => ["action", "item", "count"],
             "food_shop" => ["action", "item", "page"],
             "buy_food" => ["action", "item", "count", "budget"],
             "choose" => ["action", "choice"],
+            "bank_status" => ["action"],
+            "loan_preview" => ["action", "principal"],
+            "loan_apply_starter" => ["action"],
+            "loan_apply" => ["action", "principal", "guarantor", "opId", "addQuota"],
+            "loan_repay" => ["action", "amount"],
+            "saving_preview" => ["action"],
+            "deposit_demand" => ["action", "amount"],
+            "withdraw_demand" => ["action", "amount"],
+            "claim_interest" => ["action"],
+            "open_fixed" => ["action", "amount", "term"],
+            "redeem_fixed" => ["action", "id"],
+            "market_watch" => ["action", "code"],
+            "stock_detail" => ["action", "code"],
+            "buy_stock" => ["action", "code", "price", "qty"],
+            "sell_stock" => ["action", "code", "price", "qty"],
+            "place_limit_order" => ["action", "code", "side", "price", "qty", "tif", "expireDays"],
+            "batch_trade" => ["action", "orders"],
+            "auto_watch" => ["action", "code", "buyBelow", "sellAbove", "qty", "once"],
+            "stock_sync" => ["action"],
+            "cancel_order" => ["action", "orderId"],
             _ => throw new ArgumentException("未知旅行操作。")
         };
         if (args.Keys.Except(allowed).Any()) throw new ArgumentException("有不适用于当前操作的参数。");
-        if (Gate(action ?? "") is { } blocked) return blocked;
+        if (Blocked(action ?? "") is { } blocked) return new(ToolExecutionStatus.Rejected, blocked);
 
         var dlc = ((IEnumerable?)Get(window, "Plugins"))?.Cast<object>().FirstOrDefault(plugin =>
             plugin.GetType().FullName == "VPet.TravelPet.TravelPet" && plugin.GetType().Assembly.GetName().Name == DlcAssembly);
-        if (dlc is null) return "当前桌宠未加载 TravelPet DLC。";
+        if (dlc is null) return new(ToolExecutionStatus.Rejected, "当前桌宠未加载 TravelPet DLC。");
 
-        Call(dlc, "EnsureCurrentSave");
-        if (Field(dlc, "loadError") is string error) return error;
+        var readOnly = IsReadOnlyAction(action!);
+        if (!structured || !readOnly) Call(dlc, "EnsureCurrentSave");
+        if (Field(dlc, "loadError") is string error) return new(ToolExecutionStatus.Failed, error);
         if (Field(dlc, "ending") is true || Field(dlc, "travel") is not { } service)
-            return "TravelPet DLC 尚未就绪。";
-        ReattachIfReplaced(service);
+            return new(ToolExecutionStatus.Failed, "TravelPet DLC 尚未就绪。");
+        if (!structured || !readOnly) ReattachIfReplaced(service);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        return action switch
+        switch (action)
+        {
+            case "market_watch": return await MarketWatch(dlc, service, args, structured, cancellationToken);
+            case "stock_detail": return await StockDetail(dlc, args, structured, cancellationToken);
+            case "buy_stock": return (await Trade(dlc, service, args, isBuy: true, cancellationToken)).ToResult();
+            case "sell_stock": return (await Trade(dlc, service, args, isBuy: false, cancellationToken)).ToResult();
+            case "place_limit_order": return await PlaceLimitOrder(dlc, service, args, cancellationToken);
+            case "batch_trade": return await BatchTrade(dlc, service, args, cancellationToken);
+            case "auto_watch": return await AutoWatch(dlc, service, args, cancellationToken);
+            case "stock_sync": return await StockSync(dlc, service, cancellationToken);
+            case "cancel_order": return await CancelOrder(dlc, service, args, cancellationToken);
+            case "settlement": return Settlement(service);
+        }
+
+        var text = action switch
         {
             "status" => Status(service),
             "map" => Map(service, args),
@@ -78,7 +124,6 @@ internal sealed partial class TravelSession
             "resume" => Resume(service),
             "feed" => Feed(service, Required(args, "food")),
             "use_item" => UseItem(service, Required(args, "item")),
-            "settlement" => Settlement(service),
             "return" => ReturnEarly(service, args),
             "skip" => SkipStory(service),
             "endings" => Endings(service),
@@ -90,11 +135,25 @@ internal sealed partial class TravelSession
             "plan" => Plan(window, service, args),
             "shop" => Shop(service, args),
             "buy" => Buy(window, service, args),
+            "sell_item" => SellItem(window, service, args),
             "food_shop" => FoodShop(window, service, args),
             "buy_food" => BuyFood(window, service, args),
             "start" => Start(window, service, args),
+            "bank_status" => BankStatus(dlc, service),
+            "loan_preview" => LoanPreview(service, args),
+            "loan_apply_starter" => LoanApplyStarter(service),
+            "loan_apply" => LoanApply(service, args),
+            "loan_repay" => LoanRepay(service, args),
+            "saving_preview" => SavingPreview(service),
+            "deposit_demand" => DepositDemand(service, args),
+            "withdraw_demand" => WithdrawDemand(service, args),
+            "claim_interest" => ClaimInterest(service),
+            "open_fixed" => OpenFixed(service, args),
+            "redeem_fixed" => RedeemFixed(service, args),
             _ => throw new InvalidOperationException()
         };
+        if (structured && readOnly) return new(ToolExecutionStatus.Succeeded, text, JsonSerializer.Deserialize<JsonElement>(text));
+        return new(ToolExecutionStatus.Unknown, text);
     }
 
     /// <summary>系统提示用的动态摘要；只读，不触发 EnsureCurrentSave 以免在模型线程写档。</summary>
@@ -155,23 +214,30 @@ internal sealed partial class TravelSession
         return result is null ? "道具未生效，请查询当前状态。" : Render(service, result);
     }
 
-    private string Settlement(object service)
+    private ToolExecutionResult Settlement(object service)
     {
-        var result = Get(Get(service, "Trip")!, "Result");
-        if (result is null) return "当前没有可查看的结算。";
+        var trip = Get(service, "Trip");
+        if (trip is null || Get(trip, "Result") is not { } result)
+            return new(ToolExecutionStatus.Rejected, "当前没有可查看的结算。");
         var collections = (IList?)Get(result, "NewCollections") ?? new List<object>();
         var items = Counts(service, result, "ReturnedItems");
         var foods = Counts(service, result, "ReturnedFoods");
-        return JsonSerializer.Serialize(new
+        return JsonResult(ToolExecutionStatus.Succeeded, new
         {
             title = Render(service, Text(result, "Title")),
-            earnedMoney = Get(Get(service, "Trip")!, "EarnedMoney"),
-            earnedExperience = Get(Get(service, "Trip")!, "EarnedExperience"),
+            earnedMoney = Get(trip, "EarnedMoney"),
+            earnedExperience = Get(trip, "EarnedExperience"),
             newCollections = collections.Cast<object>().Select(id => Convert.ToString(id)),
             returnedItems = items, returnedFoods = foods,
             state = Text(service, "State"),
             next = Text(service, "State") == "Settlement" ? "看完后用 acknowledge 确认，桌宠会回到待机。" : null
-        }, Json);
+        });
+    }
+
+    private static ToolExecutionResult JsonResult(ToolExecutionStatus status, object data)
+    {
+        var result = JsonSerializer.SerializeToElement(data, Json);
+        return new(status, result.GetRawText(), result);
     }
 
     /// <summary>结算里回来的是 道具/食物 → 数量的字典，转成可读名称 + 数量。</summary>

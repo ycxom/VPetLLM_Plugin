@@ -259,6 +259,13 @@ internal static class TravelHarmonyHooks
 
     internal static bool IsInstalled { get; private set; }
 
+    /// <summary>SteamAppId 兜底补丁是否已安装；与 IsInstalled 独立，一个装不上不影响另一个。</summary>
+    internal static bool SteamAppIdPatched { get; private set; }
+
+    /// <summary>DLC 认可的正式版 appid；SteamClient 读不到时的默认回退值。</summary>
+    internal const uint OfficialSteamAppId = 1920960u;
+    internal const uint DemoSteamAppId = 2293870u;
+
     /// <summary>抛出的异常由调用方处理；重复调用幂等。</summary>
     internal static bool Install(Assembly dlcAssembly)
     {
@@ -272,7 +279,92 @@ internal static class TravelHarmonyHooks
         harmony.Patch(persist, postfix: new HarmonyLib.HarmonyMethod(typeof(TravelSession).GetMethod(nameof(TravelSession.AfterPersist), flags)));
         harmony.Patch(recordLog, postfix: new HarmonyLib.HarmonyMethod(typeof(TravelSession).GetMethod(nameof(TravelSession.AfterRecordLog), flags)));
         IsInstalled = true;
+        InstallSteamAppId(harmony, dlcAssembly);
         return true;
+    }
+
+    /// <summary>
+    /// 兜底：汉化/自制/非 Steam 启动器下，宿主 MainWindow 的 SteamAppId 可能为 0，
+    /// 导致 DLC 的 CanAuthenticate 判 false、真实下单链路走不通。这里后置补丁该 getter，
+    /// 当原值既非正式版(1920960)也非 Demo(2293870) 时，改读 Steamworks.SteamClient.AppId；
+    /// 读不到就回退到正式版 appid。原始值本就正确(真实 Steam 版)时完全不动。
+    /// 仅当宿主 Interface 确有该属性(能正常重载经 Steamworks)时才 patch；失败不影响其它钩子。
+    /// </summary>
+    private static bool InstallSteamAppId(HarmonyLib.Harmony harmony, Assembly dlcAssembly)
+    {
+        if (SteamAppIdPatched) return true;
+        try
+        {
+            // MainWindow 在 VPet-Simulator.Windows（WPF 主程序集）里，DLC 只引用了 Interface 程序集，
+            // 所以不能只扫 DLC 的引用。宿主运行时一定已加载过 WPF 主程序集，优先从已加载程序集找，
+            // 找不到再按候选名 Load。
+            var windowType = FindMainWindowType();
+            var getter = windowType is null ? null : HarmonyLib.AccessTools.PropertyGetter(windowType, "SteamAppId");
+            if (getter is null || getter.ReturnType != typeof(uint)) return false;
+            var flags = BindingFlags.Static | BindingFlags.NonPublic;
+            harmony.Patch(getter, postfix: new HarmonyLib.HarmonyMethod(typeof(TravelHarmonyHooks).GetMethod(nameof(AfterSteamAppId), flags)));
+            SteamAppIdPatched = true;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static Type? FindMainWindowType()
+    {
+        const string typeName = "VPet_Simulator.Windows.MainWindow";
+        var loaded = AppDomain.CurrentDomain.GetAssemblies()
+            .Select(asm => { try { return asm.GetType(typeName, false); } catch { return null; } })
+            .FirstOrDefault(t => t is not null);
+        if (loaded is not null) return loaded;
+        foreach (var name in new[] { "VPet-Simulator.Windows", "VPet_Simulator.Windows" })
+        {
+            try
+            {
+                var t = Assembly.Load(name).GetType(typeName, false);
+                if (t is not null) return t;
+            }
+            catch { }
+        }
+        return null;
+    }
+
+    /// <summary>已解析的 SteamClient.AppId getter（惰性、只解析一次；null 表示不可用）。</summary>
+    private static bool _steamAppIdResolved;
+    private static Func<uint>? _steamAppIdReader;
+
+    private static void AfterSteamAppId(object __instance, ref uint __result)
+    {
+        if (__result == OfficialSteamAppId || __result == DemoSteamAppId) return;
+        __result = ResolveSteamAppId() ?? OfficialSteamAppId;
+    }
+
+    /// <summary>经反射读 Steamworks.SteamClient.AppId（避免编译期强依赖 Facepunch/Steamworks 版本）。</summary>
+    private static uint? ResolveSteamAppId()
+    {
+        if (!_steamAppIdResolved)
+        {
+            _steamAppIdResolved = true;
+            try
+            {
+                var asm = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "Facepunch.Steamworks.Win64")
+                    ?? Assembly.Load("Facepunch.Steamworks.Win64");
+                var appIdProp = asm?.GetType("Steamworks.SteamClient")?.GetProperty("AppId", BindingFlags.Public | BindingFlags.Static);
+                var value = appIdProp?.GetValue(null);
+                if (value is not null)
+                {
+                    var appId = Convert.ToUInt32(value, System.Globalization.CultureInfo.InvariantCulture);
+                    if (appId != 0) _steamAppIdReader = () => Convert.ToUInt32(value, System.Globalization.CultureInfo.InvariantCulture);
+                }
+            }
+            catch
+            {
+                _steamAppIdReader = null;
+            }
+        }
+        return _steamAppIdReader?.Invoke();
     }
 
     internal static void Bind(TravelSession session) => _current = session;

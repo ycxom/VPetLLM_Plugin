@@ -156,8 +156,51 @@ internal sealed partial class TravelSession
             next = "重新调用 plan 检查购入物品、背包配置和出发条件。" }, Json);
     }
 
-    private static double Budget(Dictionary<string, string> args) =>
-        double.TryParse(Required(args, "budget"), NumberStyles.Float, CultureInfo.InvariantCulture, out var budget) &&
+    private const double ResaleRate = 0.5;
+
+    /// <summary>
+    /// 把背包里用不到的旅行道具折价卖回。DLC 商店只有购买接口、没有卖出接口，
+    /// 这里在不注入 DLC 程序集的前提下复用 DLC 自己的公开服务：ItemCount 查持有、
+    /// host.RemoveItem 扣减、host.Pet.Money 加回现金，并按 Price*ResaleRate 结算。
+    /// 整组载具（EquipmentGroup=vehicle）和家具/装修默认不卖，避免破坏配置。
+    /// </summary>
+    private static string SellItem(object window, object service, Dictionary<string, string> args)
+    {
+        var id = Required(args, "item");
+        var count = PositiveInt(Required(args, "count"), "count");
+        var items = (IDictionary)Get(Get(service, "Content")!, "Items")!;
+        if (items[id] is not { } item) return "没有该道具，请先用 shop 或背包确认道具 ID。";
+        if (Get(item, "EquipmentGroup") is "vehicle") return "整组载具不能卖回，请保留使用。";
+        var kind = Get(item, "Kind")?.ToString();
+        if (kind is "Furniture" or "Decor") return "家具和装修道具请在装修界面处理，这里只回收旅行道具。";
+        var price = Convert.ToDouble(Get(item, "Price"));
+        if (!double.IsFinite(price) || price <= 0) return "该道具没有回收价值。";
+        var owned = Convert.ToInt32(Call(service, "ItemCount", id));
+        if (owned < count) return $"背包里只有 {owned} 件该道具，不能卖出 {count} 件。";
+        var refund = Math.Round(price * ResaleRate * count, 2, MidpointRounding.AwayFromZero);
+        var save = window.GetType().GetMethod("Save", Type.EmptyTypes) ?? throw new MissingMethodException("宿主 Save() 不可用。");
+        var host = Field(service, "host")!;
+        var removeItem = host.GetType().GetInterface("VPet.TravelPet.Services.ITravelHost")!.GetMethod("RemoveItem")!;
+        var pet = HostValue(host, "Pet")!;
+        var moneyProp = pet.GetType().GetProperty("Money")!;
+        var newBalance = Math.Round(Convert.ToDouble(moneyProp.GetValue(pet)) + refund, 2, MidpointRounding.AwayFromZero);
+        if (!double.IsFinite(newBalance)) return "卖回后的余额超出范围。";
+        removeItem.Invoke(host, [id, count]);
+        moneyProp.SetValue(pet, newBalance);
+        save.Invoke(window, null);
+        return JsonSerializer.Serialize(new
+        {
+            sold = id,
+            count,
+            refund,
+            rate = ResaleRate,
+            balance = newBalance,
+            remaining = Call(service, "ItemCount", id),
+            next = "卖回按售价五折结算；如需继续采购可重跑 shop。"
+        }, Json);
+    }
+
+    private static double Budget(Dictionary<string, string> args) =>        double.TryParse(Required(args, "budget"), NumberStyles.Float, CultureInfo.InvariantCulture, out var budget) &&
         double.IsFinite(budget) && budget > 0 ? budget : throw new ArgumentException("budget 必须是有限正数。");
 
     private static bool Matches(object service, object definition, string query) =>

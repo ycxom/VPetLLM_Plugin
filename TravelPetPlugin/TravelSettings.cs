@@ -22,5 +22,14 @@ public sealed class TravelSettings
     public bool AllowOpenWindow { get; set; } = true;
 
     /// <summary>允许模型主动接收旅行事件推送。</summary>
+    /// <summary>Allows AI to use bank deposits/loans (deposit, withdraw, claim interest, fixed deposits, loans).</summary>
+    public bool AllowBank { get; set; } = true;
+
+    /// <summary>Allows AI to trade stocks (place/cancel orders, sync fills). Quotes remain readable regardless.</summary>
+    public bool AllowStock { get; set; } = true;
+
+    /// <summary>Allows AI to sell owned travel shop items back for cash at a discounted resale price.</summary>
+    public bool AllowSell { get; set; } = true;
+
     public bool PushEvents { get; set; } = true;
 }

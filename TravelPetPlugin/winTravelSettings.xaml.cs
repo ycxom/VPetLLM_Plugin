@@ -26,6 +26,9 @@ public partial class winTravelSettings : UserControl
         Check_AllowBuy.IsChecked = settings.AllowBuy;
         Check_AllowUseItem.IsChecked = settings.AllowUseItem;
         Check_AllowOpenWindow.IsChecked = settings.AllowOpenWindow;
+        Check_AllowBank.IsChecked = settings.AllowBank;
+        Check_AllowStock.IsChecked = settings.AllowStock;
+        Check_AllowSell.IsChecked = settings.AllowSell;
     }
 
     private TravelSettings ReadPanel() => new()
@@ -35,7 +38,10 @@ public partial class winTravelSettings : UserControl
         AllowDrive = Check_AllowDrive.IsChecked == true,
         AllowBuy = Check_AllowBuy.IsChecked == true,
         AllowUseItem = Check_AllowUseItem.IsChecked == true,
-        AllowOpenWindow = Check_AllowOpenWindow.IsChecked == true
+        AllowOpenWindow = Check_AllowOpenWindow.IsChecked == true,
+        AllowBank = Check_AllowBank.IsChecked == true,
+        AllowStock = Check_AllowStock.IsChecked == true,
+        AllowSell = Check_AllowSell.IsChecked == true
     };
 
     private void Button_Save_Click(object sender, RoutedEventArgs e)

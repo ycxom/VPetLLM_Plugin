@@ -40,22 +40,25 @@ internal sealed partial class TravelSession
 
         var shop = Get(window, "winBetterBuy");
         if (shop is null) return "宿主食品商店尚未就绪。";
-        var purchase = shop.GetType().GetMethod("PurchaseItem", BindingFlags.Instance | BindingFlags.NonPublic,
-            [food.GetType(), typeof(int), typeof(bool)]);
-        if (purchase is null) return "当前 VPet 版本没有可用的食品入库购买入口。";
-        var save = window.GetType().GetMethod("Save", Type.EmptyTypes) ?? throw new MissingMethodException("宿主 Save() 不可用。");
+        // 当前 VPet Windows 宿主没有 PurchaseItem；直接走 IMainWindow.TakeItemHandle 发放食品并入库，
+        // 经 ItemsAdd 写入存档，再 Save 落盘。费用从宠物余额扣除。
+        var windowType = window.GetType();
+        var takeHandle = windowType.GetMethod("TakeItemHandle", BindingFlags.Instance | BindingFlags.Public)
+            ?? throw new MissingMethodException("宿主 TakeItemHandle() 不可用。");
+        var itemsAdd = windowType.GetMethods()
+            .SingleOrDefault(method => method.Name == "ItemsAdd" && method.GetParameters() is [var parameter])
+            ?? throw new MissingMethodException("宿主 ItemsAdd() 不可用。");
+        var save = windowType.GetMethod("Save", Type.EmptyTypes) ?? throw new MissingMethodException("宿主 Save() 不可用。");
         var stock = Call(food, "Clone")!;
         var stockCount = stock.GetType().GetProperty("Count") ?? throw new MissingMemberException("食品数量不可写。");
-        var add = window.GetType().GetMethods().SingleOrDefault(method => method.Name == "ItemsAdd" &&
-            method.GetParameters() is [var parameter] && parameter.ParameterType.IsInstanceOfType(stock))
-            ?? throw new MissingMethodException("宿主 ItemsAdd() 不可用。");
-        var bought = (int)purchase.Invoke(shop, [food, count, false])!;
-        if (bought == 0) return "宿主拒绝购买。";
-        stockCount.SetValue(stock, bought);
-        add.Invoke(window, [stock]);
+        stockCount.SetValue(stock, count);
+        if (!itemsAdd.GetParameters()[0].ParameterType.IsInstanceOfType(stock)) return "宿主不支持该食品入库。";
+        takeHandle.Invoke(window, [food, count, "VPetLLM TravelPet"]);
+        itemsAdd.Invoke(window, [stock]);
+        pet.GetType().GetProperty("Money")!.SetValue(pet, money - cost);
         save.Invoke(window, null);
-        return JsonSerializer.Serialize(new { purchased = name, count = bought, cost = money - (double)Get(pet, "Money")!,
-            balance = Get(pet, "Money"), owned = Call(service, "FoodCount", name), next = "重新调用 plan 并把购入食品加到 foods。" }, Json);
+        return JsonSerializer.Serialize(new { purchased = name, count, cost, balance = Get(pet, "Money"), owned = Call(service, "FoodCount", name),
+            next = "重新调用 plan 并把购入食品加到 foods。" }, Json);
     }
 
     private static IEnumerable<object> FoodStock(object window) => ((IEnumerable)Get(window, "Foods")!).Cast<object>()
