@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <HostVariant>wpf</HostVariant>
+    <PluginOutput>plugin</PluginOutput>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(UseAvaloniaHost)' == 'true'">
+    <TargetFramework>net10.0</TargetFramework>
+    <UseWPF>false</UseWPF>
+    <DefineConstants>$(DefineConstants);VPET_AVALONIA</DefineConstants>
+    <HostVariant>avalonia</HostVariant>
+    <PluginOutput>plugin-avalonia</PluginOutput>
+  </PropertyGroup>
+  <PropertyGroup>
+    <HostPluginDirectory Condition="'$(HostPluginDirectory)' == ''">..\..\VPetLLM\3000_VPetLLM\plugin\$(HostVariant)</HostPluginDirectory>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(UseAvaloniaHost)' != 'true'">
+    <PackageReference Include="VPet-Simulator.Windows.Interface" Version="1.1.0.67-a" ExcludeAssets="runtime" />
+    <PackageReference Include="VPet-Simulator.Unified" Version="[1.0.1]" ExcludeAssets="runtime" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UseAvaloniaHost)' == 'true'">
+    <PackageReference Include="Avalonia" Version="12.1.1" ExcludeAssets="runtime" />
+    <Reference Include="VPet-Simulator.Unified" HintPath="$(AvaloniaHostOutputPath)\VPet-Simulator.Unified.dll" Private="false" />
+    <Reference Include="VPet-Simulator.MutiPlatform" HintPath="$(AvaloniaHostOutputPath)\VPet-Simulator.MutiPlatform.dll" Private="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="VPetLLM" HintPath="$(HostPluginDirectory)\VPetLLM.dll" Private="false" />
+    <Reference Include="Microsoft.Data.Sqlite" HintPath="$(HostPluginDirectory)\Microsoft.Data.Sqlite.dll" Private="false" />
+  </ItemGroup>
+  <Target Name="CopyPlugin" AfterTargets="Build">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(PluginOutput)" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="UpdateSHA" AfterTargets="CopyPlugin" Condition="'$(UseAvaloniaHost)' != 'true'">
+    <MSBuild Projects="..\UpdateSHA_Helper\UpdateSHA_Helper.csproj" Targets="Restore;Build" Properties="Configuration=$(Configuration)" />
+    <Exec Command="&quot;$(MSBuildProjectDirectory)\..\UpdateSHA_Helper\bin\$(Configuration)\net8.0\UpdateSHA_Helper.exe&quot; &quot;$(MSBuildProjectName)&quot; &quot;$(ProjectDir)plugin\$(TargetName).dll&quot; &quot;$(ProjectDir)..\PluginList.json&quot;" />
+  </Target>
+</Project>

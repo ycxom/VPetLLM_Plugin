@@ -94,8 +94,13 @@
                         Click="btnRefresh_Click" Style="{StaticResource BtnSecondary}"/>
             </StackPanel>
 
-            <TextBlock Text="服务地址、API Key、显示时长、标签数量等全部配置都在「LLM表情包」MOD 的设置窗口里，本插件不再重复一份。"
+            <TextBlock Text="服务地址、API Key、显示时长和抽样标签数量在「LLM表情包」MOD 中设置。"
                        FontSize="11" Foreground="#605E5C" TextWrapping="Wrap" Margin="0,0,0,20"/>
+
+            <CheckBox x:Name="chkIncludeSampledTags" Content="在提示词中加入图库标签"
+                      Click="chkIncludeSampledTags_Click" FontSize="13" Margin="0,0,0,6"/>
+            <TextBlock Text="关闭后，AI 会根据对话自行生成关键词来搜索图库，减少提示词长度。"
+                       FontSize="12" Foreground="#605E5C" TextWrapping="Wrap" Margin="0,0,0,20"/>
 
             <!-- 当前生效参数（读自 MOD） -->
             <TextBlock Text="当前生效参数" Foreground="#323130" FontSize="14" FontWeight="Bold" Margin="0,0,0,10"/>

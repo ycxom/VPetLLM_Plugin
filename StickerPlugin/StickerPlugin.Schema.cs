@@ -18,22 +18,22 @@ namespace StickerPlugin
                     "发送表情包",
                     "按标签挑一张表情包发给用户",
                     "描述表情的标签，多个用逗号分隔",
-                    "打开表情包 MOD 的设置窗口"),
+                    "打开表情包插件设置"),
                 "zh-hant" => (
                     "發送表情包",
                     "按標籤挑一張表情包發給用戶",
                     "描述表情的標籤，多個用逗號分隔",
-                    "打開表情包 MOD 的設置窗口"),
+                    "開啟表情包外掛設定"),
                 "ja" => (
                     "スタンプを送る",
                     "タグに合うスタンプを1枚選んで送る",
                     "スタンプを表すタグ。複数はカンマ区切り",
-                    "スタンプ MOD の設定を開く"),
+                    "スタンププラグインの設定を開く"),
                 _ => (
                     "Send a sticker",
                     "Pick a sticker matching the given tags and send it",
                     "Tags describing the sticker; separate multiple tags with commas",
-                    "Open the sticker MOD settings window")
+                    "Open the sticker plugin settings")
             };
 
             var tagSample = lang switch

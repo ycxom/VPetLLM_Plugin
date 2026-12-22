@@ -127,6 +127,15 @@ namespace StickerPlugin.Services
         /// <summary>MOD 设置里的「在线网络表情包库」总开关</summary>
         public bool IsOnlineLibraryEnabled => ReadOnlineSetting("IsEnabled", false);
 
+        internal bool CanSendSticker()
+        {
+            if (GetStatus() != ImagePluginStatus.Ready)
+                return false;
+
+            var settings = _settingsProperty?.GetValue(_imagePlugin);
+            return settings?.GetType().GetProperty("IsEnabled")?.GetValue(settings) is not false;
+        }
+
         /// <summary>MOD 设置里的「释放标签数量」，决定往系统提示词里塞多少个标签</summary>
         public int TagCount => Math.Max(1, ReadOnlineSetting("TagCount", 10));
 
@@ -159,9 +168,6 @@ namespace StickerPlugin.Services
         /// </summary>
         public async Task<bool> ShowStickerAsync(string tags)
         {
-            if (!Resolve() || _showStickerByEmotion is null)
-                return false;
-
             var parts = SplitTags(tags);
             if (parts.Count == 0)
                 return false;
@@ -171,6 +177,9 @@ namespace StickerPlugin.Services
 
             try
             {
+                if (!CanSendSticker() || _showStickerByEmotion is null)
+                    return false;
+
                 var task = (Task<bool>?)_showStickerByEmotion.Invoke(_imagePlugin, new object[] { emotion, additional });
                 if (task is null)
                     return false;
@@ -182,7 +191,7 @@ namespace StickerPlugin.Services
             }
             catch (Exception ex)
             {
-                _log($"显示表情包失败: {ex.Message}");
+                _log($"显示表情包失败: {ex.GetBaseException().Message}");
                 return false;
             }
         }
@@ -195,9 +204,10 @@ namespace StickerPlugin.Services
 
             var separators = new[] { ',', ';', '，', '；', '、' };
             return tags.Split(separators)
-                       .Select(t => t.Trim())
-                       .Where(t => t.Length > 0)
-                       .ToList();
+                        .Select(t => t.Trim())
+                        .Where(t => t.Length > 0)
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .ToList();
         }
 
         /// <summary>

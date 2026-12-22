@@ -6,13 +6,6 @@ using StickerPlugin.Services;
 
 namespace StickerPlugin
 {
-    /// <summary>
-    /// winStickerSetting.xaml 的交互逻辑。
-    ///
-    /// 本插件自身没有可配置项 —— 所有参数都归前置 MOD「LLM表情包」管。
-    /// 这个面板只负责三件事：报告 MOD 的可用状态、把用户引导到该装/该开的那一步、
-    /// 以及提供一个不用发消息就能验证链路的测试入口。
-    /// </summary>
     public partial class winStickerSetting : UserControl
     {
         private static readonly Brush Ok = new SolidColorBrush(Color.FromRgb(16, 124, 16));
@@ -26,7 +19,20 @@ namespace StickerPlugin
         {
             InitializeComponent();
             _plugin = plugin;
+            chkIncludeSampledTags.IsChecked = _plugin.IncludeSampledTags;
             RefreshStatus();
+        }
+
+        private void chkIncludeSampledTags_Click(object sender, RoutedEventArgs e)
+        {
+            if (_plugin.SaveIncludeSampledTags(chkIncludeSampledTags.IsChecked == true))
+            {
+                RefreshStatus();
+                return;
+            }
+
+            chkIncludeSampledTags.IsChecked = _plugin.IncludeSampledTags;
+            MessageBox.Show("无法保存设置，请稍后重试。", _plugin.TabTitle, MessageBoxButton.OK, MessageBoxImage.Error);
         }
 
         private void RefreshStatus()
@@ -70,8 +76,8 @@ namespace StickerPlugin
             }
 
             txtModParams.Text = bridge.IsPluginFound
-                ? $"显示时长 {bridge.DisplayDurationSeconds} 秒 · 释放给模型的标签数 {bridge.TagCount} 个\n" +
-                  "（以上取自「LLM表情包」MOD 的设置，改动请在那边进行）"
+                ? $"显示时长 {bridge.DisplayDurationSeconds} 秒 · 提示词抽样标签上限 {(_plugin.IncludeSampledTags ? bridge.TagCount : 0)} 个\n" +
+                  "（显示时长和开启抽样时的标签数量由「LLM表情包」MOD 设置）"
                 : "—";
         }
 

@@ -20,6 +20,7 @@
 | **WeatherPlugin** | 查询中国地区天气信息 | `WeatherPlugin/plugin/WeatherPlugin.dll` |
 | **PixivPlugin** | 搜索 Pixiv 图片或获取随机推荐图片 | `PixivPlugin/plugin/PixivPlugin.dll` |
 | **StickerPlugin** | 搜索并发送表情包 | `StickerPlugin/plugin/StickerPlugin.dll` |
+| **EngramMemoryPlugin** | 本地保留长期记忆，并镜像到 Engram | [安装与配置](EngramMemoryPlugin/README.md) |
 | **TerminalPlugin** | 允许 AI 执行终端命令（PowerShell/CMD） | `TerminalPlugin/plugin/TerminalPlugin.dll` |
 | **OneBotPlugin** | OneBot 协议插件，收发 QQ 消息（NapCat/Lagrange 等） | `OneBotPlugin/plugin/OneBotPlugin.dll` |
 | **WaitPlugin** | 让 AI 等待用户回复一段时间，不阻塞当前回复 | `WaitPlugin/plugin/WaitPlugin.dll` |

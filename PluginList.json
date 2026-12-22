@@ -154,7 +154,20 @@
       "en": "Search and send stickers."
     },
     "File": "https://github.com/ycxom/VPetLLM_Plugin/raw/refs/heads/main/StickerPlugin/plugin/StickerPlugin.dll",
-    "SHA256": "e205595f8458d9a57c7bad7701513ccb45aee26af8c544048009d4b39b198665"
+    "SHA256": "613b9f402298b5c9453c18a1497ef2222449df7a0c8002abbc33be41854d7df9"
+  },
+  "EngramMemoryPlugin": {
+    "Name": "Engram Memory",
+    "Author": "ycxom",
+    "Description": {
+      "ja": "VPetLLM のローカル記憶を保持し、長期記憶を Engram にコピーします。",
+      "zh-hans": "保留 VPetLLM 本地记忆，并把长期摘要镜像到 Engram。",
+      "zh-hant": "保留 VPetLLM 本機記憶，並將長期摘要鏡像到 Engram。",
+      "en": "Keep VPetLLM memory locally and mirror long-term summaries to Engram."
+    },
+    "File": "https://github.com/ycxom/VPetLLM_Plugin/raw/refs/heads/main/EngramMemoryPlugin/plugin/EngramMemoryPlugin.dll",
+    "Published": false,
+    "SHA256": "3689969ad8346a93199890e53df5fab103dd69c700527cb1fb7a14bed7a7a671"
   },
   "TerminalPlugin": {
     "Name": "Terminal",

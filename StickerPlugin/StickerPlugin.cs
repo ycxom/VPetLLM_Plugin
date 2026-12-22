@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows;
 using VPetLLM.Core.Abstractions.Interfaces.Plugin;
+using VPetLLM.Infrastructure.Configuration;
 using StickerPlugin.Services;
 
 namespace StickerPlugin
@@ -50,10 +51,28 @@ namespace StickerPlugin
         private VPetLLM.VPetLLM? _vpetLLM;
         private ImagePluginBridge? _bridge;
         private readonly Random _random = new();
+        private volatile bool _includeSampledTags = true;
+
+        private sealed class StickerSettings
+        {
+            public bool IncludeSampledTags { get; set; } = true;
+        }
+
+        internal bool IncludeSampledTags => _includeSampledTags;
+
+        internal bool SaveIncludeSampledTags(bool value)
+        {
+            if (!PluginConfigHelper.Save(nameof(StickerPlugin), new StickerSettings { IncludeSampledTags = value }))
+                return false;
+
+            _includeSampledTags = value;
+            return true;
+        }
 
         public void Initialize(VPetLLM.VPetLLM plugin)
         {
             _vpetLLM = plugin;
+            _includeSampledTags = PluginConfigHelper.Load<StickerSettings>(nameof(StickerPlugin)).IncludeSampledTags;
             // 注意：不要覆盖 FilePath，PluginManager 已经正确设置了 DLL 文件路径
 
             // 这里不建桥：VPet 的插件加载顺序不保证，此刻「LLM表情包」可能还没加载。
@@ -82,21 +101,18 @@ namespace StickerPlugin
         {
             try
             {
-                var actionMatch = Regex.Match(arguments, @"action\((\w+)\)");
-                var action = actionMatch.Success ? actionMatch.Groups[1].Value.ToLower() : "send";
+                var actionMatch = Regex.Match(arguments, @"\baction\s*\(\s*(\w+)\s*\)", RegexOptions.IgnoreCase);
+                var action = actionMatch.Success ? actionMatch.Groups[1].Value.ToLowerInvariant() : "send";
 
-                // 打开设置 = 直接唤起 MOD 自己的设置窗口，本插件不再有独立的配置项。
-                // MOD 没装/唤不起来时退回本插件的引导面板，那里会告诉用户该装什么、该开哪个开关。
                 if (action == "setting")
                 {
-                    if (GetBridge()?.OpenModSettings() != true)
-                        OpenGuidePanel();
+                    OpenSettingsPanel();
                     return string.Empty;
                 }
 
                 if (action == "send")
                 {
-                    var tagsMatch = Regex.Match(arguments, @"tags\(([^)]+)\)");
+                    var tagsMatch = Regex.Match(arguments, @"\btags\s*\(([^)]+)\)", RegexOptions.IgnoreCase);
                     var tags = tagsMatch.Success ? tagsMatch.Groups[1].Value.Trim() : "";
 
                     if (string.IsNullOrWhiteSpace(tags))
@@ -119,8 +135,7 @@ namespace StickerPlugin
             }
         }
 
-        /// <summary>MOD 不可用时，把本插件的状态/引导面板弹成一个独立窗口</summary>
-        private void OpenGuidePanel()
+        private void OpenSettingsPanel()
         {
             Application.Current?.Dispatcher.Invoke(() =>
             {
@@ -138,18 +153,22 @@ namespace StickerPlugin
         #region IDynamicInfoPlugin
 
         /// <summary>
-        /// 往系统提示词里补一段可用标签。标签全集和「释放多少个」都取自 MOD 内部，
-        /// 但用法说明必须由本插件给出 —— MOD 自己那段说的是它的情感分析触发路径，
-        /// 和本插件的工具调用语法不是一回事。
+        /// 提供表情包调用指引，并按插件设置决定是否从 MOD 抽取标签。
         /// </summary>
         public async Task<string> GetSystemPromptAdditionAsync()
         {
             var bridge = GetBridge();
-            if (bridge is null || bridge.GetStatus() != ImagePluginStatus.Ready)
+            if (bridge is null)
                 return string.Empty;
 
             try
             {
+                if (!bridge.CanSendSticker())
+                    return string.Empty;
+
+                if (!IncludeSampledTags)
+                    return "需要配表情包时，每条回复最多发一张。根据语境自行生成一到三个简短的情绪或动作关键词，填入 Sticker 的 tags 参数，由图库匹配。";
+
                 var allTags = await bridge.GetAvailableTagsAsync();
                 if (allTags.Count == 0)
                     return string.Empty;
@@ -164,7 +183,7 @@ namespace StickerPlugin
 你可以使用表情包插件发送表情包来增强对话表现力。
 可用标签: {tagsStr}
 使用方法: `<|plugin_Sticker_begin|> action(send), tags(标签1, 标签2) <|plugin_Sticker_end|>`
-提示: 组合多个标签可以更精准地匹配表情包。
+提示: 需要回应用户或表达明显情绪时，每条回复最多发送一张，优先使用最贴合语境的一到三个标签。
 ";
             }
             catch (Exception ex)
@@ -211,8 +230,6 @@ namespace StickerPlugin
 
         #region IProcessingLifecyclePlugin
 
-        private string? _lifecycleSessionId;
-
         /// <summary>
         /// VPetLLM 开始处理用户输入时立即占住独占会话，让 MOD 在这一轮里停掉自己的
         /// 气泡触发，免得它的情感表情和本插件即将推的表情包互相抢显示位。
@@ -222,11 +239,9 @@ namespace StickerPlugin
             try
             {
                 var bridge = GetBridge();
-                if (bridge is not null && bridge.CanUseExclusiveMode())
+                if (bridge is not null && bridge.CanSendSticker() && bridge.CanUseExclusiveMode())
                 {
-                    _lifecycleSessionId = await bridge.StartExclusiveSessionAsync();
-                    Log($"独占会话已启动，会话 ID: {_lifecycleSessionId}");
-                    return _lifecycleSessionId;
+                    return await bridge.StartExclusiveSessionAsync();
                 }
             }
             catch (Exception ex)
@@ -238,32 +253,20 @@ namespace StickerPlugin
 
         public Task OnResponseStartAsync(object? context) => Task.CompletedTask;
 
-        public Task OnProcessingCompleteAsync(object? context) => EndLifecycleSessionAsync("生命周期");
+        public Task OnProcessingCompleteAsync(object? context) => EndLifecycleSessionAsync(context);
 
-        public Task OnProcessingErrorAsync(object? context, Exception exception) => EndLifecycleSessionAsync("错误处理");
+        public Task OnProcessingErrorAsync(object? context, Exception exception) => EndLifecycleSessionAsync(context);
 
-        private async Task EndLifecycleSessionAsync(string reason)
+        private async Task EndLifecycleSessionAsync(object? context)
         {
             try
             {
-                var sessionId = _lifecycleSessionId;
-                if (sessionId is null)
-                    return;
-
-                // 先清空再结束：结束过程里抛异常也不会把会话 ID 留成僵尸值，
-                // 否则下一轮 CanUseExclusiveMode 会一直判定为「已有活跃会话」而永久失效。
-                _lifecycleSessionId = null;
-
-                var bridge = GetBridge();
-                if (bridge is not null)
-                {
+                if (context is string sessionId && GetBridge() is { } bridge)
                     await bridge.EndExclusiveSessionAsync(sessionId);
-                    Log($"独占会话已结束（{reason}）");
-                }
             }
             catch (Exception ex)
             {
-                Log($"结束独占会话失败（{reason}）: {ex.Message}");
+                Log($"结束独占会话失败: {ex.Message}");
             }
         }
 
