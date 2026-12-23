@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Specialized;
 using System.Reflection;
 using System.Text.Json;
+using System.Windows.Threading;
 
 namespace TravelPetIntegration;
 
@@ -16,7 +17,10 @@ internal sealed partial class TravelSession
     private INotifyCollectionChanged? _watchedLogs;
     private TravelSnapshot _last;
     private int _insideHook;
-    private bool _hooked;
+    private object? _officialApi;
+    private DispatcherTimer? _eventMonitor;
+    private (object Source, string Trip, string Event)? _notifiedRoad;
+    private Func<bool>? _eventMonitoringEnabled;
 
     internal event Action<string>? EventRaised;
 
@@ -32,19 +36,169 @@ internal sealed partial class TravelSession
         }
     }
 
-    /// <summary>在首次执行时调用；幂等。返回 false 表示 Harmony 补丁未生效。</summary>
+    private static object? FindOfficialApi(object window)
+    {
+        var resources = window.GetType().GetProperty("DynamicResources", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(window);
+        return resources is IDictionary dictionary &&
+               dictionary["VPet.TravelPet.Api"] is { } api &&
+               api.GetType().GetInterface("VPet.TravelPet.Interface.ITravelPetApi") is not null ? api : null;
+    }
+
+    private static Type OfficialTravelContract(object api) =>
+        api.GetType().GetInterface("VPet.TravelPet.Interface.ITravelPetApi")!;
+
+    private static object? CallOfficial(object api, string method, params object?[] args) =>
+        OfficialTravelContract(api).GetMethod(method)!.Invoke(api, args);
+
+    internal void StartEventMonitoring(Dispatcher dispatcher, Action refresh, Func<bool> enabled)
+    {
+        StopEventMonitoring();
+        _eventMonitoringEnabled = enabled;
+        _eventMonitor = new DispatcherTimer(DispatcherPriority.Normal, dispatcher) { Interval = TimeSpan.FromSeconds(1) };
+        _eventMonitor.Tick += (_, _) => refresh();
+        _eventMonitor.Start();
+        refresh();
+    }
+
+    internal void StopEventMonitoring()
+    {
+        _eventMonitor?.Stop();
+        _eventMonitor = null;
+        _eventMonitoringEnabled = null;
+        DetachOfficialEvents();
+        DetachEvents();
+        if (_watchedLogs is not null) _watchedLogs.CollectionChanged -= OnActivityLogsChanged;
+        _watchedLogs = null;
+        _notifiedRoad = null;
+    }
+
+    /// <summary>挂接当前 DLC，补查插件初始化或切档期间出现的路遇。</summary>
     internal bool EnsureHooked(object window)
     {
-        if (_hooked) return TravelHarmonyHooks.IsInstalled;
-        _hooked = true;
-        var service = FindService(window);
-        if (service is not null) Attach(service);
-        if (Get(window, "ActivityLogs") is INotifyCollectionChanged logs)
+        var activityLogs = window.GetType().GetProperty("ActivityLogs", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(window);
+        if (_watchedLogs is null && activityLogs is INotifyCollectionChanged logs)
         {
             _watchedLogs = logs;
             logs.CollectionChanged += OnActivityLogsChanged;
         }
-        return service is null || TravelHarmonyHooks.Install(service.GetType().Assembly);
+        if (FindOfficialApi(window) is { } api)
+        {
+            if (!ReferenceEquals(_officialApi, api))
+            {
+                DetachOfficialEvents();
+                DetachEvents();
+                _officialApi = api;
+                OfficialTravelContract(api).GetEvent("RoadEventTriggered")!.AddEventHandler(api, (Action<string>)OnOfficialRoadEvent);
+                OfficialTravelContract(api).GetEvent("SaveReloaded")!.AddEventHandler(api, (Action)OnOfficialSaveReloaded);
+            }
+            CheckOfficialRoadEvent();
+            return true;
+        }
+
+        DetachOfficialEvents();
+        var service = FindService(window);
+        if (!ReferenceEquals(service, _hookedService))
+        {
+            DetachEvents();
+            if (service is not null) Attach(service);
+        }
+        if (service is null) return true;
+        CheckLegacyRoadEvent(service);
+        return TravelHarmonyHooks.Install(service.GetType().Assembly);
+    }
+
+    private void DetachOfficialEvents()
+    {
+        if (_officialApi is not { } api) return;
+        _officialApi = null;
+        var contract = OfficialTravelContract(api);
+        contract.GetEvent("RoadEventTriggered")!.RemoveEventHandler(api, (Action<string>)OnOfficialRoadEvent);
+        contract.GetEvent("SaveReloaded")!.RemoveEventHandler(api, (Action)OnOfficialSaveReloaded);
+        _notifiedRoad = null;
+        _officialChoices.Clear();
+    }
+
+    private bool CanPushEvent => Settings.PushEvents && (_eventMonitoringEnabled?.Invoke() ?? true);
+
+    private void OnOfficialRoadEvent(string id) => ScheduleOfficialRoadCheck();
+
+    private void OnOfficialSaveReloaded()
+    {
+        ScheduleOfficialRoadCheck(saveReloaded: true);
+    }
+
+    private void ScheduleOfficialRoadCheck(bool saveReloaded = false)
+    {
+        // The public callback can fire before the current snapshot has been published.
+        _eventMonitor?.Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() =>
+        {
+            if (saveReloaded)
+            {
+                _notifiedRoad = null;
+                _officialChoices.Clear();
+            }
+            try { CheckOfficialRoadEvent(); }
+            catch (Exception ex) when (ex is TargetInvocationException or MissingMemberException or InvalidOperationException)
+            { System.Diagnostics.Debug.WriteLine(ex.Message); }
+        }));
+    }
+
+    private void CheckOfficialRoadEvent()
+    {
+        if (_officialApi is not { } api || !CanPushEvent ||
+            OfficialTravelContract(api).GetProperty("IsReady")!.GetValue(api) is not true) return;
+        var story = CallOfficial(api, "GetStoryState");
+        if (story is null || Get(story, "RoadEvent") is not { } road)
+        {
+            _notifiedRoad = null;
+            return;
+        }
+        var status = CallOfficial(api, "GetStatus");
+        if (status is null) return;
+        var id = Text(road, "Id");
+        var key = (api, Text(status, "TripId"), id);
+        if (id.Length == 0 || key == _notifiedRoad || Get(status, "IsPaused") is true) return;
+        var options = Settings.AutoChoose ? BuildOfficialRoadOptions(api, status, road) : [];
+        var text = Text(road, "Text");
+        if (text.Length == 0) text = Text(road, "Name");
+        if (text.Length == 0) text = id;
+        var expires = Get(road, "ExpiresUtc") as DateTime?;
+        _notifiedRoad = key;
+        EventRaised?.Invoke(JsonSerializer.Serialize(new
+        {
+            @event = "road_event", text, options, detail = id,
+            decision = options.Count > 0 ? RoadDecision : null,
+            timeLeftSeconds = expires is { } deadline ? (int?)Math.Max(0, (deadline - DateTime.UtcNow).TotalSeconds) : null
+        }, Json));
+    }
+
+    private const string RoadDecision = "请根据当前事件和用户偏好选一项，用 travel_pet_choose 提交 choice 令牌一次。用户要求手动选择时，留给用户操作。";
+
+    private void CheckLegacyRoadEvent(object service)
+    {
+        if (!CanPushEvent) return;
+        var snapshot = TravelSnapshot.Capture(service);
+        if (snapshot.Event.Length == 0)
+        {
+            _notifiedRoad = null;
+            return;
+        }
+        var key = (service, snapshot.Trip, snapshot.Event);
+        if (key == _notifiedRoad || snapshot.Paused) return;
+        var text = Describe(service, snapshot);
+        if (string.IsNullOrWhiteSpace(text)) return;
+        _notifiedRoad = key;
+        // Older DLCs expire on arrival or on a short timer. Their native OpenRoadEvent
+        // clears that timer, so the event survives dispatch and model latency.
+        if (Settings.AutoChoose && Get(service, "Trip") is { } trip && Get(trip, "EventExpiresUtc") is DateTime &&
+            Pending(service, trip, snapshot.State, snapshot.Paused) is { } pending &&
+            pending.Options.Cast<object>().Any(option => Call(service, "CanChoose", option) is true))
+        {
+            try { Call(service, "OpenRoadEvent", snapshot.Event); }
+            catch (Exception ex) when (ex is TargetInvocationException or MissingMemberException)
+            { System.Diagnostics.Debug.WriteLine(ex.Message); }
+        }
+        Raise("road_event", text);
     }
 
     /// <summary>DLC 重载存档或换档时会换一个新的 TravelService，需要重新挂接。</summary>
@@ -131,17 +285,15 @@ internal sealed partial class TravelSession
             var now = TravelSnapshot.Capture(service);
             var before = _last;
             _last = now;
-            if (now.Trip.Length == 0) return;
-            if (now.Trip != before.Trip) return; // 出发由 travel_start 记录负责，这里只重设基线
+            CheckLegacyRoadEvent(service);
+            if (now.Trip.Length == 0 || now.Trip != before.Trip) return;
             // 一条 Persist 只报一件事，按状态择一：
             // 路遇打开 → road_event；路遇关闭且剧情前进（Arrive 会先清路遇再进首个节点）→ story_node；
             // 仅路遇关闭 → event_closed。
             var storyMoved = now.Node != before.Node || now.History != before.History;
-            if (now.Event.Length > 0 && now.Event != before.Event)
-                Raise("road_event", Describe(service, now));
-            else if (now.Event.Length == 0 && storyMoved)
+            if (now.Event.Length == 0 && storyMoved)
                 Raise("story_node", Describe(service, now));
-            else if (now.Event != before.Event)
+            else if (now.Event.Length == 0 && now.Event != before.Event)
                 Raise("event_closed", Describe(service, now));
         }
         finally { _insideHook--; }
@@ -231,7 +383,8 @@ internal sealed partial class TravelSession
     /// <summary>回退路径：宿主把 DLC 的 pushToHost 日志加进 ActivityLogs，按类型过滤。</summary>
     private void OnActivityLogsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        if (e.Action != NotifyCollectionChangedAction.Add || _insideHook > 0 || TravelHarmonyHooks.IsInstalled) return;
+        if (e.Action != NotifyCollectionChangedAction.Add || _insideHook > 0 ||
+            (_officialApi is null && TravelHarmonyHooks.IsInstalled)) return;
         _insideHook++;
         try
         {

@@ -555,17 +555,19 @@ internal sealed partial class TravelSession
         var watch = new AutoWatcher(this, dlc, service, code, buyBelow, sellAbove, qty);
         if (!once)
         {
+            if (!Settings.AllowStockAutoWatch) return new(ToolExecutionStatus.Rejected, "已在旅行设置中关闭后台自动盯盘。");
             if (!StockTradingAllowed(dlc, service)) return new(ToolExecutionStatus.Rejected, "自动交易需要启用股市功能并登录正式版 Steam。");
             cancellationToken.ThrowIfCancellationRequested();
+            var intervalSeconds = Settings.StockPollIntervalSeconds;
             StopAutoWatch();
             ActiveWatch = watch;
-            watch.Start();
+            watch.Start(intervalSeconds);
             return JsonResult(ToolExecutionStatus.Succeeded, new
             {
                 watching = true,
                 code, buyBelow, sellAbove, qty,
-                intervalSeconds = AutoWatcher.IntervalSeconds,
-                note = "已在后台开始自动盯盘套利：现价≤buyBelow 自动买入、≥sellAbove 自动卖出并同步成交，关插件即停。再次调用 action=auto_watch 可改参数，或在设置里关闭股市开关后停止。"
+                intervalSeconds,
+                note = "已在后台开始自动盯盘套利：现价≤buyBelow 自动买入、≥sellAbove 自动卖出并同步成交。再次调用 action=auto_watch 可改参数，关闭后台自动盯盘、股市操作或插件即可停止。"
             });
         }
         var tick = await watch.TickOnceAsync(cancellationToken);
@@ -593,7 +595,7 @@ internal sealed partial class TravelSession
     }
 
     /// <summary>插件卸载时停止后台盯盘器。</summary>
-    internal void StopAutoWatch() => ActiveWatch?.Stop();
+    internal void StopAutoWatch() => Interlocked.Exchange(ref ActiveWatch, null)?.Stop();
 
     /// <summary>拉最新现价（LastTradePrice，回退 RefPrice）。普通 GET，无需鉴权。</summary>
     internal async Task<double> LatestPriceAsync(object dlc, string code, CancellationToken cancellationToken)

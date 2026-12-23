@@ -6,22 +6,34 @@ namespace TravelPetIntegration;
 internal sealed class AutoWatcher(
     TravelSession session, object dlc, object service, string code, double buyBelow, double sellAbove, int qty)
 {
-    internal const int IntervalSeconds = 30;
-    private DispatcherTimer? _timer;
+    private volatile DispatcherTimer? _timer;
     private volatile bool _stopped;
     private bool _running;
 
-    internal void Start()
+    internal void Start(int intervalSeconds)
     {
-        _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(IntervalSeconds) };
-        _timer.Tick += OnTick;
-        _timer.Start();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(intervalSeconds) };
+        timer.Tick += OnTick;
+        _timer = timer;
+        timer.Start();
+        // 卸载可在后台线程与启动同时发生。
+        if (_stopped) Stop();
+    }
+
+    internal void SetInterval(int intervalSeconds)
+    {
+        var interval = TimeSpan.FromSeconds(intervalSeconds);
+        if (_timer is { } timer && timer.Interval != interval) timer.Interval = interval;
     }
 
     internal void Stop()
     {
         _stopped = true;
-        _timer?.Stop();
+        if (_timer is { } timer)
+        {
+            timer.Stop();
+            timer.Tick -= OnTick;
+        }
     }
 
     private async void OnTick(object? sender, EventArgs e)
@@ -64,5 +76,16 @@ internal sealed class AutoWatcher(
             return new(price, "buy", result.Message, result.Status, result.Data);
         }
         return new(price, "hold", $"现价 {price:0.00} 未触发阈值。", ToolExecutionStatus.Succeeded);
+    }
+}
+
+internal sealed partial class TravelSession
+{
+    internal void ApplyAutoWatchSettings()
+    {
+        if (!Settings.AllowStock || !Settings.AllowStockAutoWatch)
+            StopAutoWatch();
+        else
+            ActiveWatch?.SetInterval(Settings.StockPollIntervalSeconds);
     }
 }

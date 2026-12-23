@@ -37,15 +37,30 @@ public sealed partial class TravelPetPlugin : IStructuredToolPlugin, IDynamicInf
         _travel.EventRaised += OnTravelEvent;
         TravelHarmonyHooks.Bind(_travel);
         ConnectChatVPet();
+        if (Application.Current?.Dispatcher is { } dispatcher)
+        {
+            void Start()
+            {
+                if (!ReferenceEquals(_plugin, plugin) ||
+                    typeof(VPetLLM.VPetLLM).GetField("MW")?.GetValue(plugin) is not { } window) return;
+                _travel.StartEventMonitoring(dispatcher, () => EnsureHooked(window), IsTravelEnabled);
+            }
+            if (dispatcher.CheckAccess()) Start();
+            else dispatcher.BeginInvoke((Action)Start);
+        }
     }
 
     public void Unload()
     {
         DisconnectChatVPet();
-        TravelHarmonyHooks.Unbind(_travel);
-        _travel.StopAutoWatch();
         _travel.EventRaised -= OnTravelEvent;
         _plugin = null;
+        if (Application.Current?.Dispatcher is { } dispatcher && !dispatcher.CheckAccess())
+            dispatcher.BeginInvoke((Action)_travel.StopEventMonitoring);
+        else
+            _travel.StopEventMonitoring();
+        TravelHarmonyHooks.Unbind(_travel);
+        _travel.StopAutoWatch();
     }
 
     /// <summary>设置面板读取当前设置。</summary>
@@ -56,6 +71,7 @@ public sealed partial class TravelPetPlugin : IStructuredToolPlugin, IDynamicInf
     {
         _settings = settings;
         _travel.Settings = settings;
+        _travel.ApplyAutoWatchSettings();
         PluginConfigHelper.Save(SettingName, settings);
     }
 
@@ -283,17 +299,35 @@ public sealed partial class TravelPetPlugin : IStructuredToolPlugin, IDynamicInf
         _travel.MarkHookFallback("DLC 服务尚未就绪，暂以活动日志监听。");
     }
 
+    private bool IsTravelEnabled() => Enabled && _plugin is not null && _plugin.Settings?.EnablePlugin != false;
+
     private void OnTravelEvent(string payload)
     {
-        if (!_settings.PushEvents) return;
-        // 事件在 DLC 的 UI 线程里触发；ResultAggregator 自带合并与排队，不在事件回调里等待模型。
+        if (!_settings.PushEvents || !IsTravelEnabled()) return;
         try
         {
-            VPetLLM.Utils.Common.ResultAggregator.EnqueueDetached($"[TravelPet 事件] {payload}");
+            var message = $"[TravelPet 事件] {payload}";
+            if (payload.StartsWith("{\"event\":\"road_event\",", StringComparison.Ordinal))
+                _ = DispatchRoadEventAsync(message);
+            else
+                VPetLLM.Utils.Common.ResultAggregator.EnqueueDetached(message);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or NullReferenceException)
         {
             // 推送失败不能影响 DLC 本身的运行。
+        }
+    }
+
+    private static async Task DispatchRoadEventAsync(string message)
+    {
+        try
+        {
+            await VPetLLM.Utils.Common.ChatDispatcher.SubmitAsync(message, VPetLLM.Utils.Common.ChatPriority.Interaction,
+                source: "TravelPet.RoadEvent", newRound: true);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"TravelPet road event dispatch: {ex.Message}");
         }
     }
 

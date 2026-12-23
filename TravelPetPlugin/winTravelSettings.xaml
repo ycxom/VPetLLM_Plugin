@@ -23,6 +23,13 @@
                 <CheckBox x:Name="Check_AllowOpenWindow" Content="允许 AI 打开地图、商店、背包和剧情窗口" Margin="0,0,0,8"/>
                 <CheckBox x:Name="Check_AllowBank" Content="允许 AI 办理银行存款/取款/领息/定期/贷款" Margin="0,0,0,8"/>
                 <CheckBox x:Name="Check_AllowStock" Content="允许 AI 买卖股票、撤单并同步成交（盯盘行情始终可读）" Margin="0,0,0,8"/>
+                <CheckBox x:Name="Check_AllowStockAutoWatch" Content="允许后台自动盯盘交易" Margin="20,0,0,8"/>
+                <StackPanel Orientation="Horizontal" Margin="20,0,0,8">
+                    <Label x:Name="Label_StockPollInterval" Content="盯盘轮询间隔（秒）" Target="{Binding ElementName=Text_StockPollInterval}"
+                           Padding="0" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <TextBox x:Name="Text_StockPollInterval" Width="80" VerticalContentAlignment="Center"
+                             AutomationProperties.LabeledBy="{Binding ElementName=Label_StockPollInterval}"/>
+                </StackPanel>
                 <CheckBox x:Name="Check_AllowSell" Content="允许 AI 把用不到的旅行道具按折价卖回背包/商店" Margin="0,0,0,8"/>
             </StackPanel>
         </ScrollViewer>

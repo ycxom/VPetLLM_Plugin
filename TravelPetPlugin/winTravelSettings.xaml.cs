@@ -28,25 +28,37 @@ public partial class winTravelSettings : UserControl
         Check_AllowOpenWindow.IsChecked = settings.AllowOpenWindow;
         Check_AllowBank.IsChecked = settings.AllowBank;
         Check_AllowStock.IsChecked = settings.AllowStock;
+        Check_AllowStockAutoWatch.IsChecked = settings.AllowStockAutoWatch;
+        Text_StockPollInterval.Text = settings.StockPollIntervalSeconds.ToString();
         Check_AllowSell.IsChecked = settings.AllowSell;
     }
 
-    private TravelSettings ReadPanel() => new()
-    {
-        PushEvents = Check_PushEvents.IsChecked == true,
-        AutoChoose = Check_AutoChoose.IsChecked == true,
-        AllowDrive = Check_AllowDrive.IsChecked == true,
-        AllowBuy = Check_AllowBuy.IsChecked == true,
-        AllowUseItem = Check_AllowUseItem.IsChecked == true,
-        AllowOpenWindow = Check_AllowOpenWindow.IsChecked == true,
-        AllowBank = Check_AllowBank.IsChecked == true,
-        AllowStock = Check_AllowStock.IsChecked == true,
-        AllowSell = Check_AllowSell.IsChecked == true
-    };
-
     private void Button_Save_Click(object sender, RoutedEventArgs e)
     {
-        _plugin.ApplySettings(ReadPanel());
+        if (!int.TryParse(Text_StockPollInterval.Text, out var intervalSeconds) ||
+            intervalSeconds is < 1 or > TravelSettings.MaxStockPollIntervalSeconds)
+        {
+            MessageBox.Show($"盯盘轮询间隔请输入 1 到 {TravelSettings.MaxStockPollIntervalSeconds} 之间的整数（秒）。",
+                "轮询间隔无效", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Text_StockPollInterval.Focus();
+            Text_StockPollInterval.SelectAll();
+            return;
+        }
+
+        _plugin.ApplySettings(new TravelSettings
+        {
+            PushEvents = Check_PushEvents.IsChecked == true,
+            AutoChoose = Check_AutoChoose.IsChecked == true,
+            AllowDrive = Check_AllowDrive.IsChecked == true,
+            AllowBuy = Check_AllowBuy.IsChecked == true,
+            AllowUseItem = Check_AllowUseItem.IsChecked == true,
+            AllowOpenWindow = Check_AllowOpenWindow.IsChecked == true,
+            AllowBank = Check_AllowBank.IsChecked == true,
+            AllowStock = Check_AllowStock.IsChecked == true,
+            AllowStockAutoWatch = Check_AllowStockAutoWatch.IsChecked == true,
+            StockPollIntervalSeconds = intervalSeconds,
+            AllowSell = Check_AllowSell.IsChecked == true
+        });
         MessageBox.Show("旅行设置已保存，立即生效。", "成功", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 

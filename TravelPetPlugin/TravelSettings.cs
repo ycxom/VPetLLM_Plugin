@@ -28,6 +28,21 @@ public sealed class TravelSettings
     /// <summary>Allows AI to trade stocks (place/cancel orders, sync fills). Quotes remain readable regardless.</summary>
     public bool AllowStock { get; set; } = true;
 
+    public bool AllowStockAutoWatch { get; set; } = true;
+
+    internal const int DefaultStockPollIntervalSeconds = 30;
+    // DispatcherTimer 的间隔上限以 Int32 毫秒表示。
+    internal const int MaxStockPollIntervalSeconds = int.MaxValue / 1000;
+    private int _stockPollIntervalSeconds = DefaultStockPollIntervalSeconds;
+
+    public int StockPollIntervalSeconds
+    {
+        get => _stockPollIntervalSeconds;
+        set => _stockPollIntervalSeconds = value is >= 1 and <= MaxStockPollIntervalSeconds
+            ? value
+            : DefaultStockPollIntervalSeconds;
+    }
+
     /// <summary>Allows AI to sell owned travel shop items back for cash at a discounted resale price.</summary>
     public bool AllowSell { get; set; } = true;
 

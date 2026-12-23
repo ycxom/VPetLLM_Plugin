@@ -86,6 +86,11 @@ internal sealed partial class TravelSession
         if (args.Keys.Except(allowed).Any()) throw new ArgumentException("有不适用于当前操作的参数。");
         if (Blocked(action ?? "") is { } blocked) return new(ToolExecutionStatus.Rejected, blocked);
 
+        var officialApi = FindOfficialApi(window);
+        if (officialApi is not null &&
+            await ExecuteOfficial(officialApi, action!, args, cancellationToken) is { } officialResult)
+            return officialResult;
+
         var dlc = ((IEnumerable?)Get(window, "Plugins"))?.Cast<object>().FirstOrDefault(plugin =>
             plugin.GetType().FullName == "VPet.TravelPet.TravelPet" && plugin.GetType().Assembly.GetName().Name == DlcAssembly);
         if (dlc is null) return new(ToolExecutionStatus.Rejected, "当前桌宠未加载 TravelPet DLC。");
@@ -132,7 +137,7 @@ internal sealed partial class TravelSession
             "acknowledge" => Acknowledge(service),
             "open_event" => OpenEvent(service),
             "open_story" => OpenStory(dlc),
-            "plan" => Plan(window, service, args),
+            "plan" => Plan(window, service, args, officialApi),
             "shop" => Shop(service, args),
             "buy" => Buy(window, service, args),
             "sell_item" => SellItem(window, service, args),
@@ -577,7 +582,7 @@ internal sealed partial class TravelSession
             story ? ((IList)Get(trip, "StoryHistory")!).Count : 0);
     }
 
-    private static string Plan(object window, object service, Dictionary<string, string> args)
+    private static string Plan(object window, object service, Dictionary<string, string> args, object? officialApi)
     {
         var tools = Supplies(args, "tools");
         var foods = Supplies(args, "foods");
@@ -599,13 +604,17 @@ internal sealed partial class TravelSession
                 var compatible = allowedVehicles.Contains(vehicle);
                 var vehicleItem = details is null ? "" : Text(details, "RequiredItemId");
                 var owned = details is not null && Call(service, "HasVehicle", details) is true;
+                var officialEstimate = officialApi is not null && details is not null && compatible
+                    ? CallOfficial(officialApi, "EstimateTrip", id, vehicle, tools, foods) : null;
                 var reason = !enabled ? DisabledReason(destination) : vehicle.Length == 0 ? "此目的地暂无配置载具。" :
                     details is null ? "找不到该载具。" : !compatible ? "此载具无法抵达该地点。" :
+                    officialEstimate is not null ? Get(officialEstimate, "CanStartReason") as string :
                     Call(service, "CanStart", id, vehicle, tools, foods) as string;
                 rows.Add(new RouteCheck(id, Render(service, Text(destination, "Name")), vehicle,
                     details is null ? null : Render(service, Text(details, "Name")), owned,
                     vehicleItem.Length == 0 ? null : Requirement(service, vehicleItem, 0), required,
-                    details is null || !compatible ? null : Estimate(service, destination, details, tools, foods),
+                    details is null || !compatible ? null : officialEstimate is null
+                        ? Estimate(service, destination, details, tools, foods) : OfficialTripEstimate(officialEstimate),
                     reason is null ? null : Render(service, reason)));
             }
         }
