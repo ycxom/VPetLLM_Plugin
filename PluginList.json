@@ -167,7 +167,7 @@
     },
     "File": "https://github.com/ycxom/VPetLLM_Plugin/raw/refs/heads/main/EngramMemoryPlugin/plugin/EngramMemoryPlugin.dll",
     "Published": false,
-    "SHA256": "3689969ad8346a93199890e53df5fab103dd69c700527cb1fb7a14bed7a7a671"
+    "SHA256": "c386545313537f1c2c7f05cdb604749eb520d8a9a1362633a4f3ffbea50a6efb"
   },
   "TerminalPlugin": {
     "Name": "Terminal",
@@ -216,6 +216,6 @@
       "en": "Lets the AI drive the official TravelPet DLC: map, shop, purchases, departures and event/story choices, with per-feature switches the user can turn off."
     },
     "File": "https://github.com/ycxom/VPetLLM_Plugin/raw/refs/heads/main/TravelPetPlugin/plugin/TravelPetPlugin.dll",
-    "SHA256": "55af7a1f6e36c8cc6914d6f7e5816395bacec48ba6eb3f6eb40acfb7e616aa22"
+    "SHA256": "50ad239b9787dd1aa053901b34c0ce9ae66983b25b48daafddc59c5757d0460d"
   }
 }

@@ -17,6 +17,9 @@ internal sealed class EngramMirror : IDisposable
     private const int Rejected = 2;
     private const int RecallLimit = 5;
     private const int RecallChars = 1500;
+    private const int HostRecallChars = 2000;
+    private const int SocialTimeoutMs = 450;
+    private const int CombinedTimeoutMs = 650;
 
     private readonly string _connectionString;
     private readonly Action<string> _log;
@@ -35,6 +38,17 @@ internal sealed class EngramMirror : IDisposable
                 return _target?.Key;
         }
     }
+
+    public CancellationToken TargetLifetime
+    {
+        get
+        {
+            lock (_gate)
+                return _target?.Lifetime.Token ?? default;
+        }
+    }
+
+    public string? ConversationId(string scope) => CurrentTarget()?.ConversationId(scope);
 
     public EngramMirror(string dbPath, Action<string> log)
     {
@@ -115,7 +129,7 @@ internal sealed class EngramMirror : IDisposable
             if (_target is not { } target)
                 return;
 
-            var remoteScope = Digest(target.Endpoint.AbsoluteUri, target.Installation, scope);
+            var remoteScope = target.ConversationId(scope);
             var dedupeKey = "vpetllm/" + Digest(remoteScope, archiveId);
             using var connection = OpenConnection();
             using var command = connection.CreateCommand();
@@ -134,7 +148,8 @@ internal sealed class EngramMirror : IDisposable
         }
     }
 
-    public async Task<string?> RecallAsync(string scope, string query, CancellationToken cancellationToken)
+    public async Task<string?> RecallAsync(string scope, string query, CancellationToken cancellationToken,
+        CancellationToken socialDestination = default, int? mood = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(scope) || string.IsNullOrWhiteSpace(query))
@@ -147,28 +162,61 @@ internal sealed class EngramMirror : IDisposable
         if (requestLifetime is null)
             return null;
 
-        var remoteScope = Digest(target.Endpoint.AbsoluteUri, target.Installation, scope);
-        query = ClipScalars(query.Replace("\0", "", StringComparison.Ordinal).Trim(), 1024);
+        var wireScope = ToWireScope(target.ConversationId(scope));
+        var original = query.Trim();
+        query = ClipScalars(original.Replace("\0", "", StringComparison.Ordinal).Trim(), 1024);
         if (query.Length == 0)
             return null;
+        // A shortened command or a new destination could change the user's intent.
+        var social = socialDestination.CanBeCanceled && socialDestination == TargetLifetime && query == original;
 
+        // The host drops the entire result after 800 ms. Run both requests in parallel,
+        // keeping the original search deadline unless we have social data to return.
+        var start = Environment.TickCount64;
+        using var searchLifetime = social ? CancellationTokenSource.CreateLinkedTokenSource(requestLifetime.Token) : null;
+        var search = SearchAsync(target, wireScope, query, searchLifetime?.Token ?? requestLifetime.Token);
+        string? context = null;
+        if (searchLifetime is not null)
+        {
+            using var socialLifetime = CancellationTokenSource.CreateLinkedTokenSource(requestLifetime.Token);
+            socialLifetime.CancelAfter(SocialTimeoutMs);
+            context = await SocialAsync(target, wireScope, query, mood, socialLifetime.Token).ConfigureAwait(false);
+            if (context is not null)
+                searchLifetime.CancelAfter((int)Math.Max(0, CombinedTimeoutMs - (Environment.TickCount64 - start)));
+        }
+
+        var memory = await search.ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (requestLifetime.IsCancellationRequested)
+            return null;
+        if (context is null)
+            return memory;
+
+        // Keep evidence and its attribution intact. The host quotes the entire result
+        // as untrusted JSON and caps it in UTF-16 code units.
+        var remaining = HostRecallChars - context.Length - 1;
+        return memory is null || remaining <= 0 ? context : context + "\n" + ClipUtf16(memory, remaining);
+    }
+
+    private async Task<string?> SearchAsync(Target target, object scope, string query, CancellationToken token)
+    {
         try
         {
             // Engram's recall route filters out the facts created by memorize.
             using var response = await PostAsync(target.Endpoint, target.Token, "search", new
             {
-                scope = ToWireScope(remoteScope),
+                scope,
                 query,
                 compact = true,
                 summary_limit = RecallLimit,
                 summary_max_chars = RecallChars,
                 source_limit = RecallLimit,
                 source_max_chars = RecallChars,
-            }, requestLifetime.Token).ConfigureAwait(false);
+            }, token).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
                 return null;
 
-            using var json = await ReadJsonAsync(response, requestLifetime.Token).ConfigureAwait(false);
+            using var json = await ReadJsonAsync(response, token).ConfigureAwait(false);
             if (json.RootElement.ValueKind != JsonValueKind.Object ||
                 !json.RootElement.TryGetProperty("ranked", out var ranked) || ranked.ValueKind != JsonValueKind.Array)
                 return null;
@@ -186,14 +234,34 @@ internal sealed class EngramMirror : IDisposable
                 }
             }
 
-            cancellationToken.ThrowIfCancellationRequested();
-            return snippets.Count > 0 && !requestLifetime.IsCancellationRequested
-                ? ClipScalars(string.Join("\n", snippets), RecallChars)
-                : null;
+            return snippets.Count > 0 ? ClipScalars(string.Join("\n", snippets), RecallChars) : null;
         }
-        catch (Exception ex) when (IsRequestFailure(ex))
+        catch (Exception ex) when (IsRequestFailure(ex) || ex is InvalidOperationException)
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            return null;
+        }
+    }
+
+    private async Task<string?> SocialAsync(Target target, object scope, string query, int? mood, CancellationToken token)
+    {
+        try
+        {
+            object body = mood.HasValue ? new { scope, query, mood = mood.Value } : new { scope, query };
+            using var response = await PostAsync(target.Endpoint, target.Token, "social", body, token).ConfigureAwait(false);
+            if (response.StatusCode != HttpStatusCode.OK)
+                return null;
+
+            using var json = await ReadJsonAsync(response, token).ConfigureAwait(false);
+            var root = json.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("mode", out var mode) ||
+                mode.ValueKind != JsonValueKind.String || mode.GetString() is not ("context" or "gossip" or "report") ||
+                !root.TryGetProperty("context", out var value) || value.ValueKind != JsonValueKind.String)
+                return null;
+
+            return value.GetString()?.Trim() is { Length: > 0 and <= HostRecallChars } text ? text : null;
+        }
+        catch (Exception ex) when (IsRequestFailure(ex) || ex is InvalidOperationException)
+        {
             return null;
         }
     }
@@ -451,6 +519,9 @@ internal sealed class EngramMirror : IDisposable
     private static string Digest(params string[] fields) =>
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(fields))).ToLowerInvariant();
 
+    private static string ClipUtf16(string text, int budget) => text.Length <= budget ? text
+        : text[..(char.IsHighSurrogate(text[budget - 1]) ? budget - 1 : budget)];
+
     private static string ClipScalars(string text, int budget)
     {
         var offset = 0;
@@ -494,6 +565,7 @@ internal sealed class EngramMirror : IDisposable
         public string Token { get; } = token;
         public string Installation { get; } = installation;
         public string Key { get; } = Digest(endpoint.AbsoluteUri, installation);
+        public string ConversationId(string scope) => Digest(Endpoint.AbsoluteUri, Installation, scope);
         public CancellationTokenSource Lifetime { get; } = new();
     }
 

@@ -25,6 +25,8 @@
     <PackageReference Include="Avalonia" Version="12.1.1" ExcludeAssets="runtime" />
     <Reference Include="VPet-Simulator.Unified" HintPath="$(AvaloniaHostOutputPath)\VPet-Simulator.Unified.dll" Private="false" />
     <Reference Include="VPet-Simulator.MutiPlatform" HintPath="$(AvaloniaHostOutputPath)\VPet-Simulator.MutiPlatform.dll" Private="false" />
+    <Reference Include="VPet_Simulator.Core.Base" HintPath="$(AvaloniaHostOutputPath)\VPet_Simulator.Core.Base.dll" Private="false" />
+    <Reference Include="VPet_Simulator.Core.MutiPlatform" HintPath="$(AvaloniaHostOutputPath)\VPet_Simulator.Core.MutiPlatform.dll" Private="false" />
   </ItemGroup>
   <ItemGroup>
     <Reference Include="VPetLLM" HintPath="$(HostPluginDirectory)\VPetLLM.dll" Private="false" />

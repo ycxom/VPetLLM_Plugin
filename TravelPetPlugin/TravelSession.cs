@@ -97,7 +97,9 @@ internal sealed partial class TravelSession
 
         var readOnly = IsReadOnlyAction(action!);
         if (!structured || !readOnly) Call(dlc, "EnsureCurrentSave");
-        if (Field(dlc, "loadError") is string error) return new(ToolExecutionStatus.Failed, error);
+        // 新版 DLC 已移除 loadError，旧版仍需返回实际的加载错误。
+        if (dlc.GetType().GetField("loadError", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(dlc) is string error)
+            return new(ToolExecutionStatus.Failed, error);
         if (Field(dlc, "ending") is true || Field(dlc, "travel") is not { } service)
             return new(ToolExecutionStatus.Failed, "TravelPet DLC 尚未就绪。");
         if (!structured || !readOnly) ReattachIfReplaced(service);

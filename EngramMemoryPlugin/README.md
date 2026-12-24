@@ -4,11 +4,31 @@ EngramMemoryPlugin 将 VPetLLM 已保存的长期记忆摘要复制到 Engram。
 
 ## 安装和配置
 
-1. 更新 VPetLLM 本体。这个版本的插件需要宿主提供 `IMemoryMirrorPlugin`。
-2. 下载与你的宿主对应的插件 DLL（[WPF](plugin/EngramMemoryPlugin.dll) 或 [Avalonia](plugin-avalonia/EngramMemoryPlugin.dll)），放入 VPetLLM 的 `Plugin` 目录，加载后启用 `engram_memory`。
+1. 更新 VPetLLM 本体。这个版本需要宿主提供 `IMemoryMirrorPlugin`、`IProcessingLifecyclePlugin` 和 `InterruptManager.Token`。
+2. 下载与你的宿主对应的单个插件 DLL（[WPF](plugin/EngramMemoryPlugin.dll) 或 [Avalonia](plugin-avalonia/EngramMemoryPlugin.dll)）。Windows 下退出桌宠后放入「文档」下的 `VPetLLM\Plugin` 目录，重启后启用 `engram_memory`。宿主加载时会生成影子副本，请勿替换缓存中的文件。
 3. 在 Engram 管理页的「服务配置 → 基础设置 → 接入令牌」创建机器人接入令牌。
 4. 打开「VPetLLM 设置 → 插件面板 → Engram」，填入服务根地址（例如 `http://127.0.0.1:8765`）和接入令牌，测试连接后保存。地址留空时仅使用 VPetLLM 本地记忆。
 
 连接后，VPetLLM 按本地记忆范围增量补传仍有效的历史摘要，并镜像后续新归档。发送内容为清理后的记忆摘要。在线时，插件也会用当前用户输入查找相同范围的云端记忆。不同安装及本地历史范围默认隔离。更新配置时保留原安装标识，队列按 Engram 地址分别保存。
 
 同步方向为 VPetLLM 到 Engram。云端检索结果用于当前请求，云端编辑或删除与本地编辑或删除分别在各自的数据库处理。只给自己信任的服务配置镜像地址。配置和队列应与其他个人聊天数据一起保管。
+
+## 使用授权社交记忆
+
+打开 VPetLLM 的「保留上下文」。若要跨端共享，在 Engram 管理页的社交设置中绑定本机接入令牌和实际会话。适配器填 `vpetllm`，人格填 `overflow-summary`，发送者填 `local-user`。保存插件设置后，把「社交绑定的会话标识」复制到会话栏，即使尚无本地摘要也能绑定。更换服务地址、安装标识或切换历史隔离范围后，请重新打开插件面板核对标识。连接测试只验证基础服务，社交权限需单独授予。
+
+- 两个本人私聊绑定同一个个人 ID，按所需方向授权个人记忆和情绪。可在桌宠本地聊天框输入 `共享记忆：周六去野餐`，也可以用 `撤回共享记忆：周六去野餐` 撤回原文。正文为 1 到 300 字的单行文本，撤回只影响主动共享的副本。
+- 跨群八卦和告状需要从指定群成员到本机的授权。告状接收方还须标为主人私聊。可问「其他群有什么八卦？」或「谁欺负你了？」。服务端按权限返回参考资料，插件不会主动给群或联系人发消息。
+- 对能核实为本轮聊天框单条输入的请求，插件并行调用 `POST /astrbot/search` 和 `POST /astrbot/social`，复用同一令牌和范围。社交请求带当前输入和可用的桌宠心情值。宿主关闭状态功能或没有有效存档时省略心情。超过 1024 个 Unicode 字符的输入、合并消息、触摸事件、工具回执和重复召回跳过社交请求。普通召回继续使用原长度上限。
+- 社交接口关闭、未获授权、超时或旧服务不支持时保留普通召回。社交内容只作为当前请求的不可信参考，宿主的上下文预算可能使其无法注入。超时不代表服务端一定没收到写入，插件不重发社交操作。
+
+**共用历史的隐私边界**　插件跳过带 OneBot 或 RemoteChat 来源标记的云端查询和摘要，包括混入本地输入的远端消息。宿主仍会保存用户输入和模型回复，随后生成的摘要可能已不含来源标记。远程聊天、其他插件或同用该历史的模型仍可能看到这些内容。需要严格私密的主人会话时，请使用独立的桌宠历史与安装环境，避免为共用历史的实例授权私密内容。
+
+## 本地验证
+
+在插件仓库根目录执行下列命令。测试载入 WPF 宿主程序集，用隔离的聊天历史和本机回环 HTTP 服务检查系统消息。第二条命令可选，指定本地 Engram 程序后，会在独立目录运行临时副本，用随机令牌和虚构对话验证真实协议。两种测试均不调用外部模型。
+
+```powershell
+dotnet run --project EngramMemoryPlugin.Tests -c Release
+dotnet run --project EngramMemoryPlugin.Tests -c Release -- --engram <engram.exe 路径>
+```
