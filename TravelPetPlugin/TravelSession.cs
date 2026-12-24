@@ -493,6 +493,8 @@ internal sealed partial class TravelSession
     /// 事件推送负载：事件文字加上当前可选项令牌，模型收到事件即可直接 choose，
     /// 不必先额外调用一次 status。
     /// </summary>
+    private const string ChoiceDecision = "请根据当前事件和用户偏好自主选择一项，用该项的 choice 原值提交一次。原生工具 travel_pet_choose 的参数为 {\"action\":\"choose\",\"choice\":\"所选令牌\"}；标记模式使用 <|plugin_travel_pet_begin|> action(choose), choice(所选令牌) <|plugin_travel_pet_end|>。用户要求手动选择时留给用户。";
+
     internal string EventPayload(object service, string kind, string text, object? detail)
     {
         var trip = Get(service, "Trip");
@@ -500,7 +502,7 @@ internal sealed partial class TravelSession
         var paused = Get(service, "IsPaused") is true;
         var pending = trip is null ? null : Pending(service, trip, state, paused);
         List<object> options = [];
-        if (pending is not null)
+        if (Settings.AutoChoose && pending is not null)
         {
             options = BuildOptions(service, trip!, pending);
             if (string.IsNullOrWhiteSpace(text)) text = Render(service, Text(pending.Definition, "Text"));
@@ -509,7 +511,7 @@ internal sealed partial class TravelSession
         {
             @event = kind, text, detail, state, paused, options,
             decision = options.Count > 0 && kind is ("road_event" or "story_node")
-                ? "请根据当前事件和用户偏好自主选择一项，用该项的 choice 原值提交一次。原生工具 travel_pet_choose 的参数为 {\"action\":\"choose\",\"choice\":\"所选令牌\"}；标记模式使用 <|plugin_travel_pet_begin|> action(choose), choice(所选令牌) <|plugin_travel_pet_end|>。用户要求手动选择时留给用户。"
+                ? ChoiceDecision
                 : null,
             timeLeftSeconds = TimeLeft(trip),
             actions = Hints(service, trip, state, paused, pending),

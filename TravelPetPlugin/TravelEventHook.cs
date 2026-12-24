@@ -19,20 +19,19 @@ internal sealed partial class TravelSession
     private int _insideHook;
     private object? _officialApi;
     private DispatcherTimer? _eventMonitor;
-    private (object Source, string Trip, string Event)? _notifiedRoad;
+    private (object Source, string Trip, bool Story, string Id, bool Auto)? _notifiedChoice;
     private Func<bool>? _eventMonitoringEnabled;
 
     internal event Action<string>? EventRaised;
 
-    private readonly record struct TravelSnapshot(string State, bool Paused, string Trip, string Event, string Node, int History)
+    private readonly record struct TravelSnapshot(string State, bool Paused, string Trip, string Event, string Node)
     {
         public static TravelSnapshot Capture(object service)
         {
             var trip = Get(service, "Trip");
             // 空闲/已结算时 Trip 为 null，快照必须允许无行程。
             return new TravelSnapshot(Text(service, "State"), Get(service, "IsPaused") is true, Text(trip, "Id"),
-                Text(trip, "ActiveEventId"), Text(trip, "StoryNodeId"),
-                trip is null ? 0 : ((IList)Get(trip, "StoryHistory")!).Count);
+                Text(trip, "ActiveEventId"), Text(trip, "StoryNodeId"));
         }
     }
 
@@ -69,7 +68,7 @@ internal sealed partial class TravelSession
         DetachEvents();
         if (_watchedLogs is not null) _watchedLogs.CollectionChanged -= OnActivityLogsChanged;
         _watchedLogs = null;
-        _notifiedRoad = null;
+        _notifiedChoice = null;
     }
 
     /// <summary>挂接当前 DLC，补查插件初始化或切档期间出现的路遇。</summary>
@@ -91,7 +90,7 @@ internal sealed partial class TravelSession
                 OfficialTravelContract(api).GetEvent("RoadEventTriggered")!.AddEventHandler(api, (Action<string>)OnOfficialRoadEvent);
                 OfficialTravelContract(api).GetEvent("SaveReloaded")!.AddEventHandler(api, (Action)OnOfficialSaveReloaded);
             }
-            CheckOfficialRoadEvent();
+            CheckOfficialChoice();
             return true;
         }
 
@@ -103,7 +102,7 @@ internal sealed partial class TravelSession
             if (service is not null) Attach(service);
         }
         if (service is null) return true;
-        CheckLegacyRoadEvent(service);
+        if (CanPushEvent) CheckLegacyChoice(service, TravelSnapshot.Capture(service));
         return TravelHarmonyHooks.Install(service.GetType().Assembly);
     }
 
@@ -114,7 +113,7 @@ internal sealed partial class TravelSession
         var contract = OfficialTravelContract(api);
         contract.GetEvent("RoadEventTriggered")!.RemoveEventHandler(api, (Action<string>)OnOfficialRoadEvent);
         contract.GetEvent("SaveReloaded")!.RemoveEventHandler(api, (Action)OnOfficialSaveReloaded);
-        _notifiedRoad = null;
+        _notifiedChoice = null;
         _officialChoices.Clear();
     }
 
@@ -134,71 +133,63 @@ internal sealed partial class TravelSession
         {
             if (saveReloaded)
             {
-                _notifiedRoad = null;
+                _notifiedChoice = null;
                 _officialChoices.Clear();
             }
-            try { CheckOfficialRoadEvent(); }
+            try { CheckOfficialChoice(); }
             catch (Exception ex) when (ex is TargetInvocationException or MissingMemberException or InvalidOperationException)
             { System.Diagnostics.Debug.WriteLine(ex.Message); }
         }));
     }
 
-    private void CheckOfficialRoadEvent()
+    private void CheckOfficialChoice()
     {
         if (_officialApi is not { } api || !CanPushEvent ||
             OfficialTravelContract(api).GetProperty("IsReady")!.GetValue(api) is not true) return;
         var story = CallOfficial(api, "GetStoryState");
-        if (story is null || Get(story, "RoadEvent") is not { } road)
+        var node = story is null ? null : Get(story, "StoryNode");
+        var definition = node ?? (story is null ? null : Get(story, "RoadEvent"));
+        if (definition is null)
         {
-            _notifiedRoad = null;
+            _notifiedChoice = null;
+            _officialChoices.Clear();
             return;
         }
         var status = CallOfficial(api, "GetStatus");
         if (status is null) return;
-        var id = Text(road, "Id");
-        var key = (api, Text(status, "TripId"), id);
-        if (id.Length == 0 || key == _notifiedRoad || Get(status, "IsPaused") is true) return;
-        var options = Settings.AutoChoose ? BuildOfficialRoadOptions(api, status, road) : [];
-        var text = Text(road, "Text");
-        if (text.Length == 0) text = Text(road, "Name");
+        var id = Text(definition, "Id");
+        var key = (api, Text(status, "TripId"), node is not null, id, Settings.AutoChoose);
+        if (id.Length == 0 || key == _notifiedChoice || Get(status, "IsPaused") is true) return;
+        var options = Settings.AutoChoose ? BuildOfficialOptions(api, status, definition, node is not null) : EmptyOfficialOptions();
+        var text = Text(definition, "Text");
+        if (text.Length == 0 && node is null) text = Text(definition, "Name");
         if (text.Length == 0) text = id;
-        var expires = Get(road, "ExpiresUtc") as DateTime?;
-        _notifiedRoad = key;
+        var expires = node is null ? Get(definition, "ExpiresUtc") as DateTime? : null;
+        _notifiedChoice = key;
         EventRaised?.Invoke(JsonSerializer.Serialize(new
         {
-            @event = "road_event", text, options, detail = id,
-            decision = options.Count > 0 ? RoadDecision : null,
+            @event = node is null ? "road_event" : "story_node", text, options, detail = id,
+            decision = options.Count > 0 ? ChoiceDecision : null,
             timeLeftSeconds = expires is { } deadline ? (int?)Math.Max(0, (deadline - DateTime.UtcNow).TotalSeconds) : null
         }, Json));
     }
 
-    private const string RoadDecision = "请根据当前事件和用户偏好选一项，用 travel_pet_choose 提交 choice 令牌一次。用户要求手动选择时，留给用户操作。";
-
-    private void CheckLegacyRoadEvent(object service)
+    private void CheckLegacyChoice(object service, TravelSnapshot snapshot)
     {
-        if (!CanPushEvent) return;
-        var snapshot = TravelSnapshot.Capture(service);
-        if (snapshot.Event.Length == 0)
+        var story = snapshot.State == "Story";
+        var id = story ? snapshot.Node : snapshot.Event;
+        if (id.Length == 0)
         {
-            _notifiedRoad = null;
+            _notifiedChoice = null;
             return;
         }
-        var key = (service, snapshot.Trip, snapshot.Event);
-        if (key == _notifiedRoad || snapshot.Paused) return;
+        var key = (service, snapshot.Trip, story, id, Settings.AutoChoose);
+        if (key == _notifiedChoice || snapshot.Paused) return;
         var text = Describe(service, snapshot);
         if (string.IsNullOrWhiteSpace(text)) return;
-        _notifiedRoad = key;
-        // Older DLCs expire on arrival or on a short timer. Their native OpenRoadEvent
-        // clears that timer, so the event survives dispatch and model latency.
-        if (Settings.AutoChoose && Get(service, "Trip") is { } trip && Get(trip, "EventExpiresUtc") is DateTime &&
-            Pending(service, trip, snapshot.State, snapshot.Paused) is { } pending &&
-            pending.Options.Cast<object>().Any(option => Call(service, "CanChoose", option) is true))
-        {
-            try { Call(service, "OpenRoadEvent", snapshot.Event); }
-            catch (Exception ex) when (ex is TargetInvocationException or MissingMemberException)
-            { System.Diagnostics.Debug.WriteLine(ex.Message); }
-        }
-        Raise("road_event", text);
+        _notifiedChoice = key;
+        // 仅推送选项。主动 OpenRoadEvent 会取消 DLC 倒计时，模型未作答时行程会一直等待。
+        Raise(story ? "story_node" : "road_event", text);
     }
 
     /// <summary>DLC 重载存档或换档时会换一个新的 TravelService，需要重新挂接。</summary>
@@ -285,15 +276,9 @@ internal sealed partial class TravelSession
             var now = TravelSnapshot.Capture(service);
             var before = _last;
             _last = now;
-            CheckLegacyRoadEvent(service);
+            if (CanPushEvent) CheckLegacyChoice(service, now);
             if (now.Trip.Length == 0 || now.Trip != before.Trip) return;
-            // 一条 Persist 只报一件事，按状态择一：
-            // 路遇打开 → road_event；路遇关闭且剧情前进（Arrive 会先清路遇再进首个节点）→ story_node；
-            // 仅路遇关闭 → event_closed。
-            var storyMoved = now.Node != before.Node || now.History != before.History;
-            if (now.Event.Length == 0 && storyMoved)
-                Raise("story_node", Describe(service, now));
-            else if (now.Event.Length == 0 && now.Event != before.Event)
+            if (now.Event.Length == 0 && now.Node.Length == 0 && now.Event != before.Event)
                 Raise("event_closed", Describe(service, now));
         }
         finally { _insideHook--; }
@@ -373,6 +358,7 @@ internal sealed partial class TravelSession
             if (!Settings.PushEvents)
                 return "用户已在设置里关闭了旅行事件推送：不要主动操作旅行，等用户提出需求再回应。";
             var limits = new List<string>();
+            if (!Settings.AutoChoose) limits.Add("不要自主选择路遇或剧情选项");
             if (!Settings.AllowDrive) limits.Add("不要自主出发、暂停、继续或返回");
             if (!Settings.AllowBuy) limits.Add("不要自主购买");
             if (!Settings.AllowUseItem) limits.Add("不要自主使用道具或喂食");

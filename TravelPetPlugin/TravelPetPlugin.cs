@@ -307,8 +307,11 @@ public sealed partial class TravelPetPlugin : IStructuredToolPlugin, IDynamicInf
         try
         {
             var message = $"[TravelPet 事件] {payload}";
-            if (payload.StartsWith("{\"event\":\"road_event\",", StringComparison.Ordinal))
-                _ = DispatchRoadEventAsync(message);
+            using var document = JsonDocument.Parse(payload);
+            var root = document.RootElement;
+            if (_settings.AutoChoose && root.GetProperty("event").GetString() is ("road_event" or "story_node") &&
+                root.TryGetProperty("options", out var options) && options.GetArrayLength() > 0)
+                _ = DispatchChoiceAsync(message);
             else
                 VPetLLM.Utils.Common.ResultAggregator.EnqueueDetached(message);
         }
@@ -318,16 +321,16 @@ public sealed partial class TravelPetPlugin : IStructuredToolPlugin, IDynamicInf
         }
     }
 
-    private static async Task DispatchRoadEventAsync(string message)
+    private static async Task DispatchChoiceAsync(string message)
     {
         try
         {
             await VPetLLM.Utils.Common.ChatDispatcher.SubmitAsync(message, VPetLLM.Utils.Common.ChatPriority.Interaction,
-                source: "TravelPet.RoadEvent", newRound: true);
+                source: "TravelPet.Choice", newRound: true);
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"TravelPet road event dispatch: {ex.Message}");
+            System.Diagnostics.Debug.WriteLine($"TravelPet choice dispatch: {ex.Message}");
         }
     }
 
