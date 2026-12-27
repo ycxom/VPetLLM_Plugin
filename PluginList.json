@@ -217,5 +217,18 @@
     },
     "File": "https://github.com/ycxom/VPetLLM_Plugin/raw/refs/heads/main/TravelPetPlugin/plugin/TravelPetPlugin.dll",
     "SHA256": "7b727e6413d90c6e3d9814ab45628e0d4ea8a2d376a6fcc2470c07e7e644b6b1"
+  },
+  "AndroidPhonePlugin": {
+    "Name": "androidphone",
+    "Author": "ycxom",
+    "Description": {
+      "ja": "プレイヤーが開いた AndroidPhone を座標で操作します。端末の画像と操作項目の取得にはそれぞれ許可が必要です。",
+      "zh-hans": "按坐标点击或滑动玩家已打开的安卓手机。可分别授权查看安卓截图和读取控件。",
+      "zh-hant": "依座標點選或滑動玩家已開啟的 Android 手機。可分別授權查看手機截圖和讀取控制項。",
+      "en": "Tap or swipe by pixel on the player's open AndroidPhone. Screenshots and control labels require separate permissions."
+    },
+    "File": "https://github.com/ycxom/VPetLLM_Plugin/raw/refs/heads/main/AndroidPhonePlugin/plugin/AndroidPhonePlugin.dll",
+    "Published": false,
+    "SHA256": "539072aafb44bb817f782f29dbc95d1aad3098166d7900801eb715dcdb561742"
   }
 }

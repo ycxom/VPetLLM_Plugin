@@ -30,6 +30,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OneBotPlugin", "OneBotPlugi
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RemoteChatPlugin", "RemoteChatPlugin\RemoteChatPlugin.csproj", "{8C0DFA15-26CD-4BB5-94AA-2A1DDAACBA2F}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AndroidPhonePlugin", "AndroidPhonePlugin\AndroidPhonePlugin.csproj", "{6FF9533C-274B-4220-992B-F829C1C3F56F}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -92,6 +94,10 @@ Global
 		{8C0DFA15-26CD-4BB5-94AA-2A1DDAACBA2F}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{8C0DFA15-26CD-4BB5-94AA-2A1DDAACBA2F}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{8C0DFA15-26CD-4BB5-94AA-2A1DDAACBA2F}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6FF9533C-274B-4220-992B-F829C1C3F56F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6FF9533C-274B-4220-992B-F829C1C3F56F}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6FF9533C-274B-4220-992B-F829C1C3F56F}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6FF9533C-274B-4220-992B-F829C1C3F56F}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

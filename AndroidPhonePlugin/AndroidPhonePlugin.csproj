@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <VPetLLMAssemblyPath Condition="'$(VPetLLMAssemblyPath)' == ''">../../VPetLLM/3000_VPetLLM/plugin/wpf/VPetLLM.dll</VPetLLMAssemblyPath>
+    <HelperDirectory>$(MSBuildProjectDirectory)/../UpdateSHA_Helper</HelperDirectory>
+    <HelperDll>$(HelperDirectory)/bin/Release/net8.0/UpdateSHA_Helper.dll</HelperDll>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="VPetLLM" HintPath="$(VPetLLMAssemblyPath)" Private="false" />
+    <PackageReference Include="VPet-Simulator.Unified" Version="[1.0.1]" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <Target Name="CopyPlugin" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="plugin" />
+  </Target>
+  <Target Name="BuildSHAHelper" Inputs="$(HelperDirectory)/Program.cs;$(HelperDirectory)/UpdateSHA_Helper.csproj" Outputs="$(HelperDll)">
+    <Exec Command="dotnet build &quot;$(HelperDirectory)/UpdateSHA_Helper.csproj&quot; -c Release" />
+  </Target>
+  <Target Name="UpdateSHA" AfterTargets="CopyPlugin" DependsOnTargets="BuildSHAHelper" Condition="'$(Configuration)' == 'Release'">
+    <Exec Command="dotnet &quot;$(HelperDll)&quot; AndroidPhonePlugin &quot;$(MSBuildProjectDirectory)/plugin/$(TargetFileName)&quot; &quot;$(MSBuildProjectDirectory)/../PluginList.json&quot;" />
+  </Target>
+</Project>
