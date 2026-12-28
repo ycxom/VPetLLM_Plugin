@@ -43,6 +43,7 @@ foreach (var language in languages)
     host.Settings.Language = language;
     var schema = plugin.GetToolSchema();
     Check(schema.Summary == plugin.GetLocalizedDescription(host) && schema.Summary == plugin.Description, "language change");
+    Check(schema.Summary.Contains("USB") && new[] { "USB", "status", "screen", "frame", "inspect", "input" }.All(schema.Remarks!.Contains), "USB operation and limits in every locale");
     Check(!schema.RequiresReplySession && schema.Forms.Single().Style == ToolCallStyle.NamedArguments, "single named form");
     var actions = schema.Forms.Single().Parameters.Single(p => p.Required).EnumValues;
     Check(actions?.Count == 13 && actions.Contains("screen") && schema.Forms.Single().Parameters.Any(p => p.Name == "frame" && !p.Required), "visual actions");

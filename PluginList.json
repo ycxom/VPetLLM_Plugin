@@ -222,13 +222,13 @@
     "Name": "androidphone",
     "Author": "ycxom",
     "Description": {
-      "ja": "プレイヤーが開いた AndroidPhone を座標で操作します。端末の画像と操作項目の取得にはそれぞれ許可が必要です。",
-      "zh-hans": "按坐标点击或滑动玩家已打开的安卓手机。可分别授权查看安卓截图和读取控件。",
-      "zh-hant": "依座標點選或滑動玩家已開啟的 Android 手機。可分別授權查看手機截圖和讀取控制項。",
-      "en": "Tap or swipe by pixel on the player's open AndroidPhone. Screenshots and control labels require separate permissions."
+      "ja": "許可された AndroidPhone エミュレーター、USB のメイン画面または仮想画面でアプリの起動、タップ、スワイプができます。画像の取得には別途許可が必要です。",
+      "zh-hans": "操作玩家授权的 AndroidPhone 模拟器、USB 主屏或虚拟屏。可启动应用、点击、滑动，另获截图许可后可看图定位。",
+      "zh-hant": "操作玩家授權的 AndroidPhone 模擬器、USB 主螢幕或虛擬螢幕。可啟動應用程式、點選、滑動，另獲截圖許可後可依圖定位。",
+      "en": "Launch apps, tap or swipe on an authorized AndroidPhone emulator, USB main display or virtual display. Screenshots require separate permission."
     },
     "File": "https://github.com/ycxom/VPetLLM_Plugin/raw/refs/heads/main/AndroidPhonePlugin/plugin/AndroidPhonePlugin.dll",
     "Published": false,
-    "SHA256": "539072aafb44bb817f782f29dbc95d1aad3098166d7900801eb715dcdb561742"
+    "SHA256": "f4dd4609aa7ea2414d4b39c46e91b32f0e7edc991cdd2749b9ea89bcc44641c5"
   }
 }

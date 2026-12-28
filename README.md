@@ -25,7 +25,7 @@
 | **OneBotPlugin** | OneBot 协议插件，收发 QQ 消息（NapCat/Lagrange 等） | `OneBotPlugin/plugin/OneBotPlugin.dll` |
 | **WaitPlugin** | 让 AI 等待用户回复一段时间，不阻塞当前回复 | `WaitPlugin/plugin/WaitPlugin.dll` |
 | **RemoteChatPlugin** | 远程聊天通道 | `RemoteChatPlugin/plugin/RemoteChatPlugin.dll` |
-| **AndroidPhonePlugin** | 按坐标点击、滑动已打开的手机。AndroidPhone 1.12.0 起可授权看图定位，[安装与权限](AndroidPhonePlugin/README.md) | [AndroidPhonePlugin.dll](AndroidPhonePlugin/plugin/AndroidPhonePlugin.dll) |
+| **AndroidPhonePlugin** | 让桌宠看图操作安卓模拟器、USB 主屏或虚拟屏。真机需 AndroidPhone 1.12.4 及以上，[安装与权限](AndroidPhonePlugin/README.md) | [AndroidPhonePlugin.dll](AndroidPhonePlugin/plugin/AndroidPhonePlugin.dll) |
 | **ExamplePlugin** | 示例插件（开发参考） | `ExamplePlugin/plugin/ExamplePlugin.dll` |
 
 已上架的插件也可以在 VPetLLM 设置 → 插件商店里一键安装。
